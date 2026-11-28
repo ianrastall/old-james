@@ -97,6 +97,7 @@ impl Ruleset {
                 Rules::Trick(rules) => rules.advised(),
                 Rules::Rummy(rules) => rules.advised(),
                 Rules::Partnership(rules) => rules.advised(),
+                Rules::Cribbage(_) => true,
                 _ => false,
             },
         }
@@ -211,11 +212,8 @@ impl Game {
                 })
             }
             Self::Cribbage(game) => {
-                let mut table = game.table(agent);
-                if can_act {
-                    table.actions = to_wire(game.choices());
-                }
-                table
+                let table = game.table(agent);
+                advised_table(table, game.choices(), can_act, agent, || game.advise())
             }
             Self::Trick(game) => {
                 let table = game.table(agent);
@@ -579,8 +577,15 @@ mod tests {
                     .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
                 let info = first.game.unwrap();
                 let multiplayer = info.multiplayer;
-                let built_in = ["euchre", "hearts", "spades", "rummy", "gin-rummy"]
-                    .contains(&file.file_stem().unwrap().to_str().unwrap());
+                let built_in = [
+                    "euchre",
+                    "hearts",
+                    "spades",
+                    "rummy",
+                    "gin-rummy",
+                    "cribbage",
+                ]
+                .contains(&file.file_stem().unwrap().to_str().unwrap());
                 assert_eq!(info.hints, !multiplayer || built_in, "{}", file.display());
                 let mut table = first.table.unwrap();
                 for i in 0..190 {

@@ -8,6 +8,8 @@ use crate::{
 };
 use serde::Deserialize;
 
+mod advice;
+
 const NAMES: [&str; 2] = ["You", "Old James"];
 const HAND: u32 = 5;
 
@@ -35,7 +37,7 @@ enum Phase {
     Finished,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Move {
     Discard(u32),
     Play(u32),
@@ -59,6 +61,8 @@ pub struct Game {
     count: u8,
     sequence: Vec<(usize, Card)>,
     go: [bool; 2],
+    // After a Go, every card left in that hand is worth at least this much.
+    floor: [u8; 2],
     show_hands: bool,
     events: Vec<String>,
 }
@@ -82,6 +86,7 @@ impl Game {
             count: 0,
             sequence: Vec::new(),
             go: [false; 2],
+            floor: [0; 2],
             show_hands: false,
             events: Vec::new(),
         };
@@ -105,6 +110,7 @@ impl Game {
         self.turn = 0;
         self.phase = Phase::Discard;
         self.reset_count();
+        self.floor = [0; 2];
         self.show_hands = false;
         self.events = vec![format!("Dealer: {}", NAMES[self.dealer])];
     }
@@ -191,6 +197,7 @@ impl Game {
             Move::Play(id) => self.play(seat, id),
             Move::Go => {
                 self.go[seat] = true;
+                self.floor[seat] = self.floor[seat].max(32 - self.count);
                 self.events.push(format!("{}: Go", NAMES[seat]));
                 let other = 1 - seat;
                 if self.go[other] {
@@ -227,7 +234,8 @@ impl Game {
             card.short(),
             self.count
         ));
-        let points = peg_points(&self.sequence, self.count);
+        let ranks: Vec<u8> = self.sequence.iter().map(|(_, card)| card.rank).collect();
+        let points = peg_points(&ranks, self.count);
         if self.award(seat, points, "pegging") {
             return;
         }
@@ -420,21 +428,12 @@ fn value(card: Card) -> u8 {
     card.rank.min(10)
 }
 
-fn peg_points(sequence: &[(usize, Card)], count: u8) -> u16 {
-    let rank = sequence.last().unwrap().1.rank;
-    let repeated = sequence
-        .iter()
+fn peg_points(ranks: &[u8], count: u8) -> u16 {
+    let rank = *ranks.last().unwrap();
+    let repeated = ranks.iter().rev().take_while(|&&r| r == rank).count() as u16;
+    let run = (3..=ranks.len())
         .rev()
-        .take_while(|(_, card)| card.rank == rank)
-        .count() as u16;
-    let run = (3..=sequence.len())
-        .rev()
-        .find(|&len| {
-            let ranks = sequence[sequence.len() - len..]
-                .iter()
-                .map(|(_, card)| card.rank);
-            is_run(ranks)
-        })
+        .find(|&len| is_run(ranks[ranks.len() - len..].iter().copied()))
         .unwrap_or(0);
     u16::from(matches!(count, 15 | 31)) * 2 + repeated * (repeated - 1) + run as u16
 }
@@ -539,24 +538,9 @@ mod tests {
 
     #[test]
     fn pegging_counts_runs_in_play_order_and_combines_points() {
-        let seq = [
-            (0, c(7, Suit::Clubs)),
-            (1, c(9, Suit::Hearts)),
-            (0, c(8, Suit::Clubs)),
-        ];
-        assert_eq!(peg_points(&seq, 24), 3);
-        let seq = [
-            (0, c(5, Suit::Clubs)),
-            (1, c(5, Suit::Hearts)),
-            (0, c(5, Suit::Spades)),
-        ];
-        assert_eq!(peg_points(&seq, 15), 8);
-        let seq = [10, 9, 6, 6]
-            .into_iter()
-            .zip(Suit::ALL)
-            .map(|(rank, suit)| (0, c(rank, suit)))
-            .collect::<Vec<_>>();
-        assert_eq!(peg_points(&seq, 31), 4);
+        assert_eq!(peg_points(&[7, 9, 8], 24), 3);
+        assert_eq!(peg_points(&[5, 5, 5], 15), 8);
+        assert_eq!(peg_points(&[10, 9, 6, 6], 31), 4);
     }
 
     #[test]
