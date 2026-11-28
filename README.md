@@ -1,7 +1,7 @@
 # Old James
 
-Old James is a Windows card table for solitaire, Blackjack, and games against a
-local language model. Open **Old James** from Start and choose a game. Click
+Old James is a Windows card table for solitaire, Blackjack, and multiplayer
+card games against computer opponents. Open **Old James** from Start and choose a game. Click
 an eligible card, then a marked destination or an action. In trick-taking
 games, click an eligible card to play it. **Rules** shows the selected variant.
 
@@ -46,26 +46,28 @@ Variant references include [Yukon](https://pysolfc.sourceforge.io/doc/rules/yuko
 [TriPeaks](https://pysolfc.sourceforge.io/doc/rules/threepeaks.html), and
 [Cribbage](https://www.cribbage.org/NewSite/rules/).
 
-Hearts, Spades, Euchre, Basic Rummy, Gin Rummy and Cribbage have built-in
-opponents that move without a model. Each seat decides from its own hand, the cards it passed,
-the bidding and the cards already played. In Hearts and Spades, a seat chooses a
-card by dealing the unseen cards many times in ways that fit what it has seen,
-playing each legal card out to the end of the deal, and keeping the card with
-the best average result. In the Rummy games, Old James keeps the hand with the
-lowest expected deadwood after the next draw and avoids discarding cards you
-have taken from the discard pile or could lay off. In Cribbage, Old James lays
-away the two cards that leave the best expected hand, counting the crib for
-or against it, and pegs by playing each card out against many possible hands
-that fit what you have played and any Go you have said. On your turn in these games,
-select **Hint** or press **Ctrl+H** to see what the built-in player would do.
-The suggested card or action is marked and left for you to play.
+Hearts, Spades, Euchre, Pinochle, Basic Rummy, Gin Rummy and Cribbage have
+built-in opponents that move without a model. Each seat decides from its own
+hand, the cards it passed, the bidding, any meld shown and the cards already
+played. In Hearts, Spades and Pinochle, a seat chooses a card by dealing the
+unseen cards many times in ways that fit what it has seen, playing each legal
+card out to the end of the deal, and keeping the card with the best average
+result. In Pinochle, a seat bids and names trump the same way: it deals the
+other hands many times, makes the exchange, counts meld and plays each deal
+out. In the Rummy games, Old James keeps the hand with the lowest expected
+deadwood after the next draw and avoids discarding cards you have taken from
+the discard pile or could lay off. In Cribbage, Old James lays away the two
+cards that leave the best expected hand, counting the crib for or against it,
+and pegs by playing each card out against many possible hands that fit what
+you have played and any Go you have said. On your turn in these games, select
+**Hint** or press **Ctrl+H** to see what the built-in player would do. The
+suggested card or action is marked and left for you to play.
 
-The **Settings** dialog accepts a local GGUF model for the other multiplayer
-games. The installer bundles llama.cpp. Each opponent receives its own visible
-position, the selected rules, public play, and the legal actions for its
-current turn. If inference pauses, use **Resume opponent** to retry. Hearts,
-Spades, Euchre, the Rummy games, Cribbage, Blackjack and solitaire run without
-a model.
+The **Settings** dialog accepts a local GGUF model for Bridge and Poker. The
+installer bundles llama.cpp. Each opponent receives its own visible position,
+the selected rules, public play, and the legal actions for its current turn.
+If inference pauses, use **Resume opponent** to retry. The other games run
+without a model.
 
 Each game saves its table locally after every move, including solitaire undo
 history. Select a game to return to its table. Reopening Old James returns to

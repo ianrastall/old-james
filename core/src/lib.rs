@@ -584,6 +584,7 @@ mod tests {
                     "rummy",
                     "gin-rummy",
                     "cribbage",
+                    "pinochle",
                 ]
                 .contains(&file.file_stem().unwrap().to_str().unwrap());
                 assert_eq!(info.hints, !multiplayer || built_in, "{}", file.display());

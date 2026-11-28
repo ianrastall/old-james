@@ -124,8 +124,8 @@ fn goes_alone(hand: &[Card], trump: Suit) -> bool {
 impl Game {
     /// The built-in choice for the seat to act, or `None` where this game has none.
     pub fn advise(&self) -> Option<Move> {
-        if self.rules.mode != Mode::Euchre {
-            return None;
+        if self.rules.mode == Mode::Pinochle {
+            return self.advise_pinochle();
         }
         let seat = self.turn;
         let hand = &self.hands[seat];

@@ -6,6 +6,7 @@ use crate::{
 use serde::Deserialize;
 
 mod advice;
+mod pinochle;
 
 pub(crate) const SEATS: [&str; 4] = ["South", "West", "North", "East"];
 const HAND: u32 = 10;
@@ -36,7 +37,7 @@ impl Rules {
 
     /// Whether the engine can choose moves for this game.
     pub fn advised(&self) -> bool {
-        self.mode == Mode::Euchre
+        matches!(self.mode, Mode::Euchre | Mode::Pinochle)
     }
 }
 
@@ -81,6 +82,9 @@ pub struct Game {
     out: [bool; 4],
     bid: i32,
     exchange: Vec<Card>,
+    // Cards the partner sent the maker, and those the maker returned.
+    sent: Vec<Card>,
+    returned: Vec<Card>,
     trick: Vec<(usize, Card)>,
     last: Vec<(usize, Card)>,
     // Every card played this deal, in order. Seats see the same public record.
@@ -112,6 +116,8 @@ impl Game {
             out: [false; 4],
             bid: 0,
             exchange: vec![],
+            sent: vec![],
+            returned: vec![],
             trick: vec![],
             last: vec![],
             history: vec![],
@@ -144,6 +150,8 @@ impl Game {
         self.last.clear();
         self.history.clear();
         self.exchange.clear();
+        self.sent.clear();
+        self.returned.clear();
         self.tricks = [0; 2];
         self.counters = [0; 2];
         self.meld = [0; 2];
@@ -327,6 +335,11 @@ impl Game {
                         self.phase = Phase::Alone;
                     }
                     Phase::Send | Phase::Return => {
+                        if self.phase == Phase::Send {
+                            self.sent.push(card);
+                        } else {
+                            self.returned.push(card);
+                        }
                         self.exchange.push(card);
                         if self.exchange.len() == 4 {
                             self.turn = (seat + 2) % 4;
