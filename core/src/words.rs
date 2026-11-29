@@ -53,3 +53,8 @@ pub fn rank(rank: u8) -> &'static str {
     }
     .rank()
 }
+
+/// "a club", "a heart".
+pub fn one(suit: Suit) -> &'static str {
+    ["a club", "a diamond", "a heart", "a spade"][suit as usize]
+}

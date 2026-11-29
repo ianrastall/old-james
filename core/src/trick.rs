@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 mod advice;
 mod bidding;
+mod rules;
 
 const HAND: u32 = 10;
 const TRICK: u32 = 20;

@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 mod advice;
 mod pinochle;
+mod rules;
 
 pub(crate) const SEATS: [&str; 4] = ["South", "West", "North", "East"];
 const HAND: u32 = 10;

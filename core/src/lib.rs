@@ -66,6 +66,8 @@ impl Rules {
         match self {
             Self::Solitaire(rules) => rules.sections(),
             Self::Tableau(rules) => rules.sections(),
+            Self::Trick(rules) => rules.sections(),
+            Self::Partnership(rules) => rules.sections(),
             _ => Vec::new(),
         }
     }
@@ -120,7 +122,10 @@ impl Ruleset {
                         .collect(),
                 })
                 .collect(),
-            explains: matches!(self.rules, Rules::Solitaire(_) | Rules::Tableau(_)),
+            explains: matches!(
+                self.rules,
+                Rules::Solitaire(_) | Rules::Tableau(_) | Rules::Trick(_) | Rules::Partnership(_)
+            ),
             artwork: match self.artwork {
                 Artwork::Poker => "poker",
                 Artwork::Bridge => "bridge",
@@ -477,6 +482,12 @@ impl Engine {
                         game.explain(request.source, request.card, request.destination)
                     }
                     Game::Tableau(game, _) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
+                    Game::Trick(game) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
+                    Game::Partnership(game) => {
                         game.explain(request.source, request.card, request.destination)
                     }
                     _ => None,

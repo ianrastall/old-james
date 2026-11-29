@@ -466,9 +466,10 @@ public sealed partial class MainWindow : Window
             var hasChoice = cardId != 0 && _table.Actions.Any(a => a.Card == cardId);
             var canDraw = CanSelectForDraw(zone.Id, cardId);
             var markedForDraw = canDraw && _drawCards.Contains(cardId);
-            // Where the game explains refused moves, every face-up card and every top place can be tried.
+            // Where the game explains refused moves, every face-up card can be tried, and in
+            // solitaire every top place too.
             var canClick = canDraw || hasChoice || (isTop && (targetAction is not null || directAction is not null))
-                || (_game!.Info.Explains && (card is { Hidden: false } || isTop));
+                || (_game!.Info.Explains && (card is { Hidden: false } || isTop && !_game.Info.Multiplayer));
             var hintSource = _hint is { } hint && hint.Source == zone.Id && (hint.Card == 0 ? isTop : hint.Card == cardId);
             // In trick games the destination is the trick itself, so only the card is marked.
             var hintDestination = isTop && !_game!.Info.Multiplayer && _hint?.Destination == zone.Id;
