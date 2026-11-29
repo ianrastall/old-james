@@ -6,6 +6,7 @@ use crate::{
 use serde::Deserialize;
 
 mod advice;
+mod rules;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

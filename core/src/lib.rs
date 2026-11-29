@@ -68,7 +68,10 @@ impl Rules {
             Self::Tableau(rules) => rules.sections(),
             Self::Trick(rules) => rules.sections(),
             Self::Partnership(rules) => rules.sections(),
-            _ => Vec::new(),
+            Self::Cribbage(rules) => rules.sections(),
+            Self::Rummy(rules) => rules.sections(),
+            Self::Poker(rules) => rules.sections(),
+            Self::Blackjack(rules) => rules.sections(),
         }
     }
 }
@@ -124,7 +127,12 @@ impl Ruleset {
                 .collect(),
             explains: matches!(
                 self.rules,
-                Rules::Solitaire(_) | Rules::Tableau(_) | Rules::Trick(_) | Rules::Partnership(_)
+                Rules::Solitaire(_)
+                    | Rules::Tableau(_)
+                    | Rules::Trick(_)
+                    | Rules::Partnership(_)
+                    | Rules::Cribbage(_)
+                    | Rules::Rummy(_)
             ),
             artwork: match self.artwork {
                 Artwork::Poker => "poker",
@@ -490,6 +498,12 @@ impl Engine {
                     Game::Partnership(game) => {
                         game.explain(request.source, request.card, request.destination)
                     }
+                    Game::Cribbage(game) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
+                    Game::Rummy(game) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
                     _ => None,
                 }
                 .map(|reason| wire::Explanation {
@@ -604,6 +618,43 @@ pub unsafe extern "C" fn oj_result_free(result: *mut c_void) {
 mod tests {
     use super::*;
     use wire::request::Command;
+
+    #[test]
+    fn every_built_in_game_has_a_written_rules_page() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../rulesets");
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        paths.sort();
+        for path in paths {
+            let ruleset = Ruleset::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let info = ruleset.info();
+            assert!(info.rules.is_empty(), "{path:?} still has a summary");
+            assert!(!info.sections.is_empty(), "{path:?}");
+            let mut ids = std::collections::HashSet::new();
+            for section in &info.sections {
+                assert!(!section.rules.is_empty(), "{path:?}: {}", section.heading);
+                for rule in &section.rules {
+                    assert!(ids.insert(rule.id.clone()), "{path:?}: {} twice", rule.id);
+                    assert!(
+                        rule.text.ends_with('.') && !rule.text.contains('{'),
+                        "{path:?}: {}",
+                        rule.id
+                    );
+                }
+            }
+            if std::env::var_os("PRINT_RULES").is_some() {
+                println!("== {}", info.name);
+                for section in &info.sections {
+                    println!("  {}", section.heading);
+                    for rule in &section.rules {
+                        println!("    [{}] {}", rule.id, rule.text);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn numbered_deals_keep_their_opening_layouts() {

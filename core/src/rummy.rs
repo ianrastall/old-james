@@ -6,6 +6,7 @@ use crate::{
 use serde::Deserialize;
 
 mod advice;
+mod rules;
 
 const STOCK: u32 = 1;
 const DISCARD: u32 = 2;

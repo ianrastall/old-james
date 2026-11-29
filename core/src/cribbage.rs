@@ -9,6 +9,7 @@ use crate::{
 use serde::Deserialize;
 
 mod advice;
+mod rules;
 
 const NAMES: [&str; 2] = ["You", "Old James"];
 const HAND: u32 = 5;

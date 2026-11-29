@@ -26,12 +26,13 @@ The original Klondike and Double Klondike entries draw one card at a time.
 Both Draw Three entries allow unlimited redeals. Rules for the individual
 variants are available from **Rules** in the app.
 
-In solitaire and in Hearts, Spades, Bridge, Euchre and Pinochle, the rules
-page is written by the engine from the rules it plays, with the ruleset's
-numbers filled in, so it always describes the game in front of you. Select a
-card that cannot be played, or a place the selected card cannot go, and Old
-James names the rule that stops it. **Show rule** opens the rules page at that
-rule.
+Every game's rules page is written by the engine from the rules it plays, with
+the ruleset's numbers filled in, so it always describes the game in front of
+you. In solitaire, the trick games, Cribbage, Gin Rummy and Basic Rummy,
+select a card that cannot be played, or a place the selected card cannot go,
+and Old James names the rule that stops it. **Show rule** opens the rules page
+at that rule. In Poker and Blackjack every choice is a button, and only legal
+choices are offered.
 
 In Basic Rummy the discards are turned over once when the stock runs out. If the
 stock runs out again, the deal ends with no score.
@@ -93,11 +94,9 @@ select **Game → Reload games**. Use the [bundled rulesets](rulesets/) as
 examples. The engine validates supported rules and fields when it loads each
 file. The solitaire family lets rulesets configure deck composition, the
 deal, column building, movable groups, stock, cells, and foundations.
-Solitaire, tableau (Pyramid and TriPeaks), trick (Hearts, Spades and Bridge)
-and partnership (Euchre and Pinochle) files need no `summary`: the engine
-writes the rules page, and a `summary`, if present, appears above it. Every
-other family needs a `summary`. If a file has a mistake, the message names the
-setting.
+Rulesets need no `summary`: the engine writes each game's rules page, and a
+`summary`, if present, appears above it. If a file has a mistake, the message
+names the setting.
 Multiplayer files select a supported rules family and its parameters. A
 mechanic outside those families needs a new engine primitive.
 

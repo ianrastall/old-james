@@ -5,6 +5,8 @@ use crate::{
 };
 use serde::Deserialize;
 
+mod rules;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
