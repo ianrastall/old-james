@@ -6,6 +6,7 @@ use crate::{
 use serde::Deserialize;
 
 mod advice;
+mod bidding;
 
 const HAND: u32 = 10;
 const TRICK: u32 = 20;
@@ -35,9 +36,9 @@ impl Rules {
         }
     }
 
-    /// Hearts and Spades have built-in opponents; Bridge does not yet.
+    /// Whether the engine can choose moves for this game.
     pub fn advised(&self) -> bool {
-        self.mode != Mode::Bridge
+        true
     }
 }
 
@@ -115,6 +116,8 @@ pub struct Game {
     events: Vec<String>,
     contract: Option<Contract>,
     first_bidders: [[Option<usize>; 5]; 2],
+    // The Bridge auction so far, in order.
+    calls: Vec<(usize, Move)>,
     consecutive_passes: usize,
     declarer: Option<usize>,
     status: String,
@@ -143,6 +146,7 @@ impl Game {
             events: Vec::new(),
             contract: None,
             first_bidders: [[None; 5]; 2],
+            calls: Vec::new(),
             consecutive_passes: 0,
             declarer: None,
             status: String::new(),
@@ -175,6 +179,7 @@ impl Game {
         self.contract = None;
         self.declarer = None;
         self.first_bidders = [[None; 5]; 2];
+        self.calls.clear();
         self.consecutive_passes = 0;
         self.events.clear();
         let deck = card::deck(&Suit::ALL, 1, self.seed.wrapping_add(u64::from(self.deal)));
@@ -381,6 +386,7 @@ impl Game {
     }
 
     fn auction(&mut self, action: Move) {
+        self.calls.push((self.turn, action));
         let label = match action {
             Move::Pass => {
                 self.consecutive_passes += 1;

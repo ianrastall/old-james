@@ -46,15 +46,19 @@ Variant references include [Yukon](https://pysolfc.sourceforge.io/doc/rules/yuko
 [TriPeaks](https://pysolfc.sourceforge.io/doc/rules/threepeaks.html), and
 [Cribbage](https://www.cribbage.org/NewSite/rules/).
 
-Hearts, Spades, Euchre, Pinochle, Basic Rummy, Gin Rummy and Cribbage have
-built-in opponents that move without a model. Each seat decides from its own
-hand, the cards it passed, the bidding, any meld shown and the cards already
-played. In Hearts, Spades and Pinochle, a seat chooses a card by dealing the
+Hearts, Spades, Bridge, Euchre, Pinochle, Basic Rummy, Gin Rummy and Cribbage
+have built-in opponents that move without a model. Each seat decides from its
+own hand, the cards it passed, the bidding, dummy, any meld shown and the cards
+already played. In Hearts, Spades, Bridge and Pinochle, a seat chooses a card by dealing the
 unseen cards many times in ways that fit what it has seen, playing each legal
 card out to the end of the deal, and keeping the card with the best average
 result. In Pinochle, a seat bids and names trump the same way: it deals the
 other hands many times, makes the exchange, counts meld and plays each deal
-out. In the Rummy games, Old James keeps the hand with the lowest expected
+out. Bridge seats bid a natural system: 1NT shows 15–17 balanced, 2NT 20–21,
+one of a suit 12–21 with five-card majors, two and three of a suit are weak,
+and later calls aim for game with 25 points and slam with 33. In the play, the
+deals also fit what each seat's calls showed, and the declarer plays dummy.
+In the Rummy games, Old James keeps the hand with the lowest expected
 deadwood after the next draw and avoids discarding cards you have taken from
 the discard pile or could lay off. In Cribbage, Old James lays away the two
 cards that leave the best expected hand, counting the crib for or against it,
@@ -63,7 +67,7 @@ you have played and any Go you have said. On your turn in these games, select
 **Hint** or press **Ctrl+H** to see what the built-in player would do. The
 suggested card or action is marked and left for you to play.
 
-The **Settings** dialog accepts a local GGUF model for Bridge and Poker. The
+The **Settings** dialog accepts a local GGUF model for Poker. The
 installer bundles llama.cpp. Each opponent receives its own visible position,
 the selected rules, public play, and the legal actions for its current turn.
 If inference pauses, use **Resume opponent** to retry. The other games run

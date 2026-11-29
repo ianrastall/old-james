@@ -1,14 +1,16 @@
-//! Built-in Hearts and Spades play. Each decision uses only what the acting
-//! seat can see: its own hand, the bids, the cards it passed and the cards
-//! played this deal.
+//! Built-in Hearts, Spades and Bridge play. Each decision uses only what the
+//! acting seat can see: its own hand, the bids or auction, the cards it passed,
+//! dummy once it is shown, and the cards played this deal.
 //!
 //! Card play is a Monte Carlo search. The seat deals the unseen cards to the
 //! other hands many times, consistent with the suits each seat has shown out
 //! of, plays each legal card in every deal, finishes the deal with a quick
-//! heuristic player, and keeps the card with the best average result. Passing
-//! and Spades bidding use hand estimates.
+//! heuristic player, and keeps the card with the best average result. In
+//! Bridge the deals also fit what each seat's calls showed. Passing and Spades
+//! bidding use hand estimates; Bridge bidding is in `bidding`.
 
-use super::{Game, Mode, Move, Phase, heart_points};
+use super::bidding::{Hand, Picture, pictures};
+use super::{Game, Mode, Move, Phase, bridge_score, heart_points};
 use crate::card::{Card, Suit};
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
@@ -16,6 +18,8 @@ use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 const SAMPLES: usize = 120;
 /// Chance that the quick player picks any legal card, so rollouts vary.
 const NOISE: f64 = 0.1;
+/// Deals tried for each sample before the auction's picture is set aside.
+const FIT_ATTEMPTS: usize = 150;
 
 const HEARTS: usize = 2;
 const SPADES: usize = 3;
@@ -89,7 +93,8 @@ fn pick(cards: u64, rng: &mut StdRng) -> u32 {
 /// A deal in progress with every hand known, cheap to copy and play out.
 #[derive(Clone, Copy)]
 struct Sim {
-    spades: bool,
+    mode: Mode,
+    trump: Option<usize>,
     hands: [u64; 4],
     trick: [u32; 4],
     trick_len: usize,
@@ -103,6 +108,14 @@ struct Sim {
 }
 
 impl Sim {
+    fn hearts(&self) -> bool {
+        self.mode == Mode::Hearts
+    }
+
+    fn trumps(&self) -> u64 {
+        self.trump.map_or(0, |t| SUIT[t])
+    }
+
     fn legal(&self) -> u64 {
         let hand = self.hands[self.turn];
         if self.trick_len > 0 {
@@ -110,13 +123,16 @@ impl Sim {
             if suited != 0 {
                 return suited;
             }
-            if !self.spades && self.tricks_done == 0 && hand & !POINTS != 0 {
+            if self.hearts() && self.tricks_done == 0 && hand & !POINTS != 0 {
                 return hand & !POINTS;
             }
             return hand;
         }
-        let closed = if self.spades { SPADES } else { HEARTS };
-        if !self.spades && self.tricks_done == 0 && hand & 1 != 0 {
+        if self.mode == Mode::Bridge {
+            return hand;
+        }
+        let closed = if self.hearts() { HEARTS } else { SPADES };
+        if self.hearts() && self.tricks_done == 0 && hand & 1 != 0 {
             1
         } else if !self.broken && hand & !SUIT[closed] != 0 {
             hand & !SUIT[closed]
@@ -131,7 +147,7 @@ impl Sim {
         (0..self.trick_len)
             .max_by_key(|&i| {
                 let card = self.trick[i];
-                let class = if self.spades && suit_of(card) == SPADES {
+                let class = if Some(suit_of(card)) == self.trump {
                     2
                 } else {
                     u32::from(suit_of(card) == lead)
@@ -145,10 +161,10 @@ impl Sim {
         let bit = 1 << card;
         debug_assert!(self.hands[self.turn] & bit != 0);
         self.hands[self.turn] &= !bit;
-        self.broken |= if self.spades {
-            suit_of(card) == SPADES
-        } else {
-            POINTS & bit != 0
+        self.broken |= match self.mode {
+            Mode::Spades => suit_of(card) == SPADES,
+            Mode::Hearts => POINTS & bit != 0,
+            Mode::Bridge => false,
         };
         self.trick[self.trick_len] = card;
         self.trick_len += 1;
@@ -185,7 +201,7 @@ impl Sim {
         if legal.count_ones() == 1 {
             return lowest(legal);
         }
-        let ducking = !self.spades || self.bids[self.turn] == 0;
+        let ducking = self.hearts() || (self.mode == Mode::Spades && self.bids[self.turn] == 0);
         if self.trick_len == 0 {
             let suits: Vec<_> = (0..4).filter(|&s| legal & SUIT[s] != 0).collect();
             let suit = suits[rng.random_range(0..suits.len())];
@@ -218,25 +234,31 @@ impl Sim {
                     lowest(legal)
                 };
             }
-            if !self.spades && legal & (1 << QUEEN_OF_SPADES) != 0 {
+            if self.hearts() && legal & (1 << QUEEN_OF_SPADES) != 0 {
                 return QUEEN_OF_SPADES;
             }
-            if !self.spades && legal & SUIT[HEARTS] != 0 {
+            if self.hearts() && legal & SUIT[HEARTS] != 0 {
                 return highest(legal & SUIT[HEARTS]);
             }
             let off = legal & !SUIT[SPADES];
-            return top_rank(if self.spades && off != 0 { off } else { legal });
+            return top_rank(if !self.hearts() && off != 0 {
+                off
+            } else {
+                legal
+            });
         }
         let partner = (self.leader + self.winning()) % 4 == (self.turn + 2) % 4;
-        let off_trump = legal & !SUIT[SPADES];
+        let trumps = self.trumps();
+        let trumped = Some(suit_of(best)) == self.trump;
+        let off_trump = legal & !trumps;
         let shed = || bottom_rank(if off_trump != 0 { off_trump } else { legal });
         if partner && self.bids[(self.turn + 2) % 4] != 0 {
             return if follows { lowest(legal) } else { shed() };
         }
-        let beat = if suit_of(best) == lead || suit_of(best) == SPADES {
+        let beat = if suit_of(best) == lead || trumped {
             legal & above(best)
-                | if suit_of(best) != SPADES && !follows {
-                    legal & SUIT[SPADES]
+                | if !trumped && !follows {
+                    legal & trumps
                 } else {
                     0
                 }
@@ -274,12 +296,10 @@ fn point(index: u32) -> i32 {
 impl Game {
     /// The move the built-in player would make for the seat to act.
     pub fn advise(&self) -> Option<Move> {
-        if self.rules.mode == Mode::Bridge {
-            return None;
-        }
         let hand = &self.hands[self.turn];
         match self.phase {
             Phase::Pass => Some(Move::Card(pass_choice(hand).id)),
+            Phase::Bid if self.rules.mode == Mode::Bridge => Some(self.bridge_bid()),
             Phase::Bid => Some(Move::Bid(spades_bid(hand, &self.bids, self.turn))),
             Phase::Play => Some(Move::Card(self.search().id)),
             Phase::Between | Phase::Finished => None,
@@ -287,13 +307,14 @@ impl Game {
     }
 
     fn search(&self) -> Card {
-        let seat = self.turn;
-        let hand = &self.hands[seat];
+        // The declarer chooses dummy's cards, seeing both hands.
+        let seat = self.actor();
+        let hand = &self.hands[self.turn];
         let mut legal = self.legal_cards(hand);
         let constraints = self.constraints(seat);
-        // Cards of one suit with only played or own cards between them are
-        // interchangeable; consider only the lowest of each run.
-        let gone = constraints.gone;
+        // Cards of one suit with only played cards or cards from the same hand
+        // between them are interchangeable; consider only the lowest of each run.
+        let gone = constraints.played | mask(hand.iter().copied());
         legal.sort_by_key(|c| index(*c));
         legal.dedup_by(|high, low| {
             let (h, l) = (index(*high), index(*low));
@@ -309,7 +330,7 @@ impl Game {
         let mut totals = vec![0.0; legal.len()];
         for _ in 0..SAMPLES {
             let mut deal = base;
-            deal.hands = constraints.deal(&mut rng);
+            deal.hands = constraints.deal_fitting(&mut rng);
             let rollout_seed = rng.random();
             for (total, card) in totals.iter_mut().zip(&legal) {
                 let mut sim = deal;
@@ -339,8 +360,16 @@ impl Game {
         for (slot, (_, card)) in trick.iter_mut().zip(&self.trick) {
             *slot = index(*card);
         }
+        let trump = match self.rules.mode {
+            Mode::Spades => Some(SPADES),
+            Mode::Hearts => None,
+            Mode::Bridge => self
+                .contract
+                .and_then(|c| (c.strain() < 4).then_some(c.strain())),
+        };
         Sim {
-            spades: self.rules.mode == Mode::Spades,
+            mode: self.rules.mode,
+            trump,
             hands: std::array::from_fn(|s| mask(self.hands[s].iter().copied())),
             trick,
             trick_len: self.trick.len(),
@@ -370,6 +399,23 @@ impl Game {
         if receiver != seat {
             known[receiver] |= mask(self.gave[seat].iter().copied()) & !played;
         }
+        // Dummy is face up from the opening lead.
+        let dummy = self.declarer.map(|d| (d + 2) % 4);
+        if let Some(dummy) = dummy.filter(|_| !self.played.is_empty()) {
+            known[dummy] = mask(self.hands[dummy].iter().copied());
+        }
+        let mut played_by = [0u64; 4];
+        for (s, card) in &self.played {
+            played_by[*s] |= 1 << index(*card);
+        }
+        let mut shape = [None; 4];
+        if self.rules.mode == Mode::Bridge {
+            for (s, picture) in pictures(&self.calls).into_iter().enumerate() {
+                if s != seat && known[s].count_ones() as usize != self.hands[s].len() {
+                    shape[s] = Some(picture);
+                }
+            }
+        }
         let mut void = [[false; 4]; 4];
         for trick in self.played.chunks(4) {
             let lead = trick[0].1.suit;
@@ -381,7 +427,9 @@ impl Game {
         }
         let unseen = !played & !known.iter().fold(0, |m, k| m | k) & ((1 << 52) - 1);
         Constraints {
-            gone: played | known[seat],
+            played,
+            played_by,
+            shape,
             known,
             void,
             need: std::array::from_fn(|s| self.hands[s].len() as u32 - known[s].count_ones()),
@@ -391,7 +439,14 @@ impl Game {
 
     /// Value of a finished deal to the seat; higher is better.
     fn utility(&self, end: &Sim, seat: usize) -> f64 {
-        if end.spades {
+        if end.mode == Mode::Bridge {
+            let contract = self.contract.unwrap();
+            let side = contract.owner % 2;
+            let tricks = end.tricks[side] + end.tricks[side + 2];
+            let score = bridge_score(contract, tricks, self.bridge_vulnerability()[side]);
+            return f64::from(if seat % 2 == side { score } else { -score });
+        }
+        if end.mode == Mode::Spades {
             let delta = |side: usize| spades_score(&end.bids, &end.tricks, self.bags[side], side);
             return f64::from(delta(seat % 2) - delta(1 - seat % 2));
         }
@@ -435,15 +490,49 @@ fn spades_score(bids: &[i32; 4], tricks: &[i32; 4], bags: i32, side: usize) -> i
 }
 
 struct Constraints {
-    /// Cards played this deal and the seat's own hand.
-    gone: u64,
+    played: u64,
+    played_by: [u64; 4],
+    /// What each hidden hand's calls showed, for Bridge.
+    shape: [Option<Picture>; 4],
     known: [u64; 4],
     void: [[bool; 4]; 4],
     need: [u32; 4],
     unseen: u64,
 }
 
+/// Points and suit lengths of a set of cards.
+fn shape_of(cards: u64) -> Hand {
+    let mut hand = Hand {
+        hcp: 0,
+        len: [0; 4],
+    };
+    for i in bits(cards) {
+        hand.len[suit_of(i)] += 1;
+        // Jack, queen, king and ace are ranks 9 to 12.
+        hand.hcp += (rank_of(i) as u8).saturating_sub(8);
+    }
+    hand
+}
+
 impl Constraints {
+    /// A deal that also fits what each hidden hand's calls showed, where one
+    /// can be found quickly.
+    fn deal_fitting(&self, rng: &mut StdRng) -> [u64; 4] {
+        if self.shape.iter().all(Option::is_none) {
+            return self.deal(rng);
+        }
+        for _ in 0..FIT_ATTEMPTS {
+            let hands = self.deal(rng);
+            let fits = (0..4).all(|s| {
+                self.shape[s].is_none_or(|p| p.fits(&shape_of(hands[s] | self.played_by[s])))
+            });
+            if fits {
+                return hands;
+            }
+        }
+        self.deal(rng)
+    }
+
     /// Deals the unseen cards so each hand has its size and no card lands in a
     /// suit its holder has shown out of. Falls back to ignoring voids.
     fn deal(&self, rng: &mut StdRng) -> [u64; 4] {
@@ -961,6 +1050,157 @@ mod tests {
         println!(
             "spades self-play: contracts made {made}/{sides}, average bags {:.2}, nil made {nil_made}/{nils}",
             f64::from(bags) / f64::from(made)
+        );
+    }
+
+    fn bridge() -> Game {
+        Game::new(
+            Rules {
+                mode: Mode::Bridge,
+                target: None,
+            },
+            0,
+        )
+    }
+
+    /// Plays one board. Seats on the `searching` side use the advice for
+    /// card play; the others play the quick heuristic. Everyone bids alike.
+    /// Returns North–South's net score and the contract, if any.
+    fn bridge_board(seed: u64, searching: Option<usize>) -> (i32, Option<(u8, usize, i32)>) {
+        let mut g = bridge();
+        g.seed = seed;
+        g.deal = 0;
+        g.apply(Move::Next);
+        let mut rng = StdRng::seed_from_u64(seed);
+        while g.phase != Phase::Between {
+            let pick = if g.phase == Phase::Play && searching != Some(g.actor() % 2) {
+                heuristic(&g, &mut rng)
+            } else {
+                g.advise().unwrap()
+            };
+            assert!(g.choices().iter().any(|c| c.op == pick), "{pick:?}");
+            g.apply(pick);
+        }
+        let contract = g.contract.map(|c| {
+            let side = c.owner % 2;
+            (c.value, side, g.tricks[side] + g.tricks[side + 2])
+        });
+        (g.scores[0] - g.scores[1], contract)
+    }
+
+    #[test]
+    fn bridge_self_play_is_legal_and_sensible() {
+        let mut made = 0;
+        let mut played = 0;
+        for seed in 0..12 {
+            if let (_, Some((value, _, tricks))) = bridge_board(seed, Some(0)) {
+                played += 1;
+                made += i32::from(tricks >= i32::from(value / 5) + 7);
+            }
+        }
+        assert!(played >= 8 && made * 2 >= played, "{made}/{played}");
+    }
+
+    #[test]
+    fn declarer_plays_dummy_and_dummy_is_known() {
+        let mut g = bridge();
+        while g.phase != Phase::Play {
+            g.apply(g.advise().unwrap_or(Move::Next));
+            if g.phase == Phase::Between {
+                g.apply(Move::Next);
+            }
+        }
+        let declarer = g.declarer.unwrap();
+        let dummy = (declarer + 2) % 4;
+        g.apply(g.advise().unwrap());
+        let c = g.constraints((declarer + 1) % 4);
+        assert_eq!(c.known[dummy], mask(g.hands[dummy].iter().copied()));
+        while g.turn != dummy {
+            g.apply(g.advise().unwrap());
+        }
+        assert_eq!(g.actor(), declarer);
+        let Some(Move::Card(id)) = g.advise() else {
+            panic!("a card for dummy");
+        };
+        assert!(g.hands[dummy].iter().any(|c| c.id == id));
+    }
+
+    #[test]
+    #[ignore = "diagnostic; run with --ignored --nocapture"]
+    fn bridge_auctions_by_strength() {
+        // For each band of the declaring side's points: boards, games bid, made.
+        let mut bands = [[0; 3]; 12];
+        for seed in 0..1000 {
+            let mut g = bridge();
+            g.seed = seed;
+            g.deal = 0;
+            g.apply(Move::Next);
+            let hcp: Vec<u8> = g
+                .hands
+                .iter()
+                .map(|h| h.iter().map(|c| super::super::bidding::points(*c)).sum())
+                .collect();
+            while g.phase != Phase::Between {
+                g.apply(g.advise().unwrap());
+            }
+            let Some(c) = g.contract else { continue };
+            let side = c.owner % 2;
+            let total = hcp[side] + hcp[side + 2];
+            let band = usize::from(total.saturating_sub(16) / 2).min(11);
+            let level = c.level();
+            let game = level >= 5
+                || (c.strain() == 4 && level >= 3)
+                || (matches!(c.strain(), 2 | 3) && level >= 4);
+            let tricks = g.tricks[side] + g.tricks[side + 2];
+            bands[band][0] += 1;
+            bands[band][1] += i32::from(game);
+            bands[band][2] += i32::from(tricks >= i32::from(level) + 6);
+        }
+        for (i, [n, games, made]) in bands.iter().enumerate() {
+            println!(
+                "{}–{} points: {n} boards, {games} games, {made} made",
+                16 + 2 * i,
+                17 + 2 * i
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "benchmark; run with --ignored --nocapture"]
+    fn bridge_benchmarks() {
+        let boards = 200;
+        let started = Instant::now();
+        let (mut passed, mut made, mut games, mut slams, mut net) = (0, 0, 0, 0, 0i64);
+        let mut levels = [0; 7];
+        for seed in 0..boards {
+            // The same deal and auction twice, with the searching side switched.
+            let (a, contract) = bridge_board(seed, Some(0));
+            let (b, _) = bridge_board(seed, Some(1));
+            net += i64::from(a - b);
+            let Some((value, _, tricks)) = contract else {
+                passed += 1;
+                continue;
+            };
+            let level = value / 5 + 1;
+            levels[usize::from(level - 1)] += 1;
+            made += i32::from(tricks >= i32::from(level) + 6);
+            let strain = value % 5;
+            games += i32::from(
+                level >= 6
+                    || (strain == 4 && level >= 3)
+                    || (matches!(strain, 2 | 3) && level >= 4)
+                    || level >= 5,
+            );
+            slams += i32::from(level >= 6);
+        }
+        let contracts = boards as i32 - passed;
+        println!(
+            "bridge: {passed} passed out; levels {levels:?}; made {made}/{contracts}; games {games}, slams {slams}"
+        );
+        println!(
+            "search against the quick player, both directions: {:+.0} points a board, in {:?}",
+            net as f64 / boards as f64,
+            started.elapsed()
         );
     }
 
