@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Grandfather’s Clock",
-  "summary": "Build each clock pile up in suit, wrapping from king to ace, until its top matches its hour. In the tableau, move one top card at a time, building down by rank. Any card can fill an empty column.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

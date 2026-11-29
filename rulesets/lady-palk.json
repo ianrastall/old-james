@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Lady Palk",
-  "summary": "Build the eight foundations up by suit. Build columns down by rank, regardless of suit, and move any descending sequence together. Empty columns take kings or king-led sequences. Draw one card at a time with no redeal.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

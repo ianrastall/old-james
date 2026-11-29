@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Russian Solitaire",
-  "summary": "Build down by rank within the same suit. Move any face-up card together with all cards above it, even when the group is out of sequence. Only kings or king-led groups can fill empty columns. There is no stock. Build the foundations up by suit from ace to king.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Rows of Four",
-  "summary": "Play Diplomat with two redeals. Start with four face-up cards in each of eight columns. Move one exposed card at a time and build down by rank, regardless of suit. Any card can fill an empty column. Draw one card at a time. Build the eight foundations up by suit.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

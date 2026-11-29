@@ -31,6 +31,8 @@ const SAVE_VERSION: u32 = 1;
 struct Ruleset {
     version: u32,
     name: String,
+    // Optional for families that write their own rules page.
+    #[serde(default)]
     summary: String,
     artwork: Artwork,
     rules: Rules,
@@ -61,13 +63,17 @@ impl Ruleset {
     fn read(json: &str) -> Result<Self, String> {
         let ruleset: Self =
             serde_json::from_str(json).map_err(|e| format!("Invalid ruleset: {e}"))?;
-        if ruleset.version != 1
-            || ruleset.name.trim().is_empty()
-            || ruleset.name.len() > 80
-            || ruleset.summary.trim().is_empty()
-            || ruleset.summary.len() > 4000
-        {
-            return Err("Unsupported ruleset version, title, or summary.".into());
+        if ruleset.version != 1 {
+            return Err("\"version\" must be 1.".into());
+        }
+        if ruleset.name.trim().is_empty() || ruleset.name.len() > 80 {
+            return Err("\"name\" must be 1 to 80 characters.".into());
+        }
+        if ruleset.summary.len() > 4000 {
+            return Err("\"summary\" must be at most 4000 characters.".into());
+        }
+        if ruleset.summary.trim().is_empty() && !matches!(ruleset.rules, Rules::Solitaire(_)) {
+            return Err("\"summary\" must describe the game's rules.".into());
         }
         match &ruleset.rules {
             Rules::Solitaire(rules) => rules.validate()?,
@@ -85,7 +91,26 @@ impl Ruleset {
     fn info(&self) -> wire::GameInfo {
         wire::GameInfo {
             name: self.name.clone(),
-            rules: self.summary.clone(),
+            rules: self.summary.trim().to_string(),
+            sections: match &self.rules {
+                Rules::Solitaire(rules) => rules
+                    .sections()
+                    .into_iter()
+                    .map(|section| wire::RuleSection {
+                        heading: section.heading.into(),
+                        rules: section
+                            .rules
+                            .into_iter()
+                            .map(|(id, text)| wire::RuleText {
+                                id: id.into(),
+                                text,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
+            explains: matches!(self.rules, Rules::Solitaire(_)),
             artwork: match self.artwork {
                 Artwork::Poker => "poker",
                 Artwork::Bridge => "bridge",
@@ -414,6 +439,22 @@ impl Engine {
                 session.apply(request.action)?;
                 self.revision += 1;
                 session.game.view(self.revision, false)
+            }
+            Command::Explain(request) => {
+                let game = &self.session.as_ref().ok_or("Start a game first.")?.game;
+                let explanation = match game {
+                    Game::Solitaire(game, _) => game
+                        .explain(request.source, request.card, request.destination)
+                        .map(|reason| wire::Explanation {
+                            rule: reason.rule.into(),
+                            text: reason.text,
+                        }),
+                    _ => None,
+                };
+                return Ok(wire::Reply {
+                    explanation,
+                    ..Default::default()
+                });
             }
             Command::Undo(_) => {
                 let session = self.session.as_mut().ok_or("Start a game first.")?;

@@ -46,6 +46,8 @@
         <StackPanel Grid.Row="2">
             <InfoBar x:Name="Problem" Severity="Error" IsClosable="True" />
             <InfoBar x:Name="SaveProblem" Severity="Warning" IsClosable="True" />
+            <InfoBar x:Name="MoveNote" Severity="Informational" IsClosable="True" Title="Move not allowed"
+                     AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>

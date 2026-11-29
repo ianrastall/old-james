@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Diplomat",
-  "summary": "Build eight foundations up in suit. Move one exposed card at a time. Build down by rank in the columns; fill an empty column with any card. Draw one at a time with no redeal.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

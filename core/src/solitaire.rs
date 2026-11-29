@@ -5,6 +5,9 @@ use crate::{
 };
 use serde::Deserialize;
 
+mod explain;
+mod text;
+
 const STOCK: u32 = 1;
 const WASTE: u32 = 2;
 const FOUNDATION: u32 = 10;
@@ -136,70 +139,83 @@ pub enum Move {
 }
 
 impl Rules {
+    /// Checks the settings, naming the one that is wrong.
     pub fn validate(&self) -> Result<(), String> {
-        let invalid = || Err("Invalid solitaire deck, layout, or foundation configuration.".into());
         if self.suits.is_empty()
             || self.suits.len() > 4
-            || self.copies == 0
-            || self.copies > 8
-            || self.deal.is_empty()
-            || self.deal.len() > 12
-            || self.cells > 8
-            || self.deal.iter().any(|&n| n > 104)
-            || (!self.extra_face_up.is_empty()
-                && (self.extra_face_up.len() != self.deal.len()
-                    || self
-                        .deal
-                        .iter()
-                        .zip(&self.extra_face_up)
-                        .any(|(&deal, &extra)| extra > 104 - deal)))
             || self
                 .suits
                 .iter()
                 .enumerate()
                 .any(|(i, s)| self.suits[..i].contains(s))
         {
-            return invalid();
+            return Err("\"suits\" must list one to four different suits.".into());
         }
-        let total = self.suits.len() * self.copies * 13;
-        let dealt = self.deal.iter().chain(&self.extra_face_up).sum::<usize>();
-        let starting = match &self.foundations {
+        if !(1..=8).contains(&self.copies) {
+            return Err("\"copies\" must be from 1 to 8.".into());
+        }
+        if self.deal.is_empty() || self.deal.len() > 12 || self.deal.iter().any(|&n| n > 104) {
+            return Err(
+                "\"deal\" must list one to twelve columns of at most 104 cards each.".into(),
+            );
+        }
+        if self.cells > 8 {
+            return Err("\"cells\" must be from 0 to 8.".into());
+        }
+        if !self.extra_face_up.is_empty() && self.extra_face_up.len() != self.deal.len() {
+            return Err(format!(
+                "\"extra_face_up\" must have one number for each of the {} columns in \"deal\".",
+                self.deal.len()
+            ));
+        }
+        if self.extra_face_up.iter().any(|&n| n > 104) {
+            return Err("\"extra_face_up\" allows at most 104 cards a column.".into());
+        }
+        let total = self.total();
+        match &self.foundations {
             Foundations::Ace { piles, .. } | Foundations::Runs { piles } => {
-                if *piles != total / 13 || *piles > 12 {
-                    return invalid();
-                }
-                if matches!(
-                    self.foundations,
-                    Foundations::Ace {
-                        start_with_aces: true,
-                        ..
-                    }
-                ) {
-                    *piles
-                } else {
-                    0
+                if *piles != total / 13 {
+                    return Err(format!(
+                        "\"foundations\" needs \"piles\": {} for a deck of {total} cards.",
+                        total / 13
+                    ));
                 }
             }
             Foundations::Clock { seeds } => {
-                if self.copies != 1
-                    || seeds.len() != 12
-                    || seeds.iter().enumerate().any(|(i, seed)| {
-                        !(1..=13).contains(&seed.rank)
-                            || !(1..=13).contains(&seed.stop)
-                            || !self.suits.contains(&seed.suit)
-                            || seeds[..i]
-                                .iter()
-                                .any(|s| s.suit == seed.suit && s.rank == seed.rank)
-                    })
-                {
-                    return invalid();
+                if self.copies != 1 || seeds.len() != 12 {
+                    return Err(
+                        "Clock foundations need \"copies\": 1 and exactly twelve \"seeds\".".into(),
+                    );
+                }
+                for (i, seed) in seeds.iter().enumerate() {
+                    if !(1..=13).contains(&seed.rank) || !(1..=13).contains(&seed.stop) {
+                        return Err(format!(
+                            "Clock seed {} needs \"rank\" and \"stop\" from 1 to 13.",
+                            i + 1
+                        ));
+                    }
+                    if !self.suits.contains(&seed.suit) {
+                        return Err(format!(
+                            "Clock seed {} uses a suit that is not in \"suits\".",
+                            i + 1
+                        ));
+                    }
                 }
                 let mut covered = Vec::new();
-                for seed in seeds {
+                for (i, seed) in seeds.iter().enumerate() {
                     let mut rank = seed.rank;
                     loop {
                         if covered.contains(&(seed.suit, rank)) {
-                            return invalid();
+                            return Err(format!(
+                                "Clock seed {} overlaps another clock pile at the {}.",
+                                i + 1,
+                                Card {
+                                    id: 0,
+                                    suit: seed.suit,
+                                    rank
+                                }
+                                .name()
+                            ));
                         }
                         covered.push((seed.suit, rank));
                         if rank == seed.stop {
@@ -209,31 +225,59 @@ impl Rules {
                     }
                 }
                 if covered.len() != total {
-                    return invalid();
+                    return Err(format!(
+                        "The clock piles must cover all {total} cards; they cover {}.",
+                        covered.len()
+                    ));
                 }
-                seeds.len()
             }
-        };
-        if dealt + starting > total {
-            return invalid();
         }
-        let remaining = total - dealt - starting;
-        if (self.stock == Stock::None && remaining != 0)
-            || matches!(self.stock, Stock::Waste { draw, recycle, max_redeals }
-                if !(1..=3).contains(&draw) || !recycle && max_redeals.is_some())
-            || (self.stock == Stock::Row && remaining % self.deal.len() != 0)
-            || (self.return_from_foundation && !matches!(self.foundations, Foundations::Ace { .. }))
-            || (self.empty == Empty::Refill
-                && (!matches!(
-                    self.stock,
-                    Stock::Waste {
-                        draw: 1,
-                        recycle: false,
-                        ..
-                    }
-                ) || !matches!(self.foundations, Foundations::Ace { .. })))
+        let dealt = self.deal.iter().chain(&self.extra_face_up).sum::<usize>() + self.starting();
+        if dealt > total {
+            return Err(format!(
+                "The deal places {dealt} cards, but the deck has only {total}."
+            ));
+        }
+        let remaining = total - dealt;
+        match self.stock {
+            Stock::None if remaining != 0 => {
+                return Err(format!(
+                    "With no stock the deal must use every card, but {remaining} are left over. Deal more cards or use a stock."
+                ));
+            }
+            Stock::Waste { draw, .. } if !(1..=3).contains(&draw) => {
+                return Err("\"draw\" must be from 1 to 3.".into());
+            }
+            Stock::Waste {
+                recycle: false,
+                max_redeals: Some(_),
+                ..
+            } => return Err("\"max_redeals\" needs \"recycle\": true.".into()),
+            Stock::Row if !remaining.is_multiple_of(self.deal.len()) => {
+                return Err(format!(
+                    "A \"row\" stock deals one card to each of the {} columns, so its {remaining} cards must divide evenly among them.",
+                    self.deal.len()
+                ));
+            }
+            _ => {}
+        }
+        if self.return_from_foundation && !matches!(self.foundations, Foundations::Ace { .. }) {
+            return Err("\"return_from_foundation\" works only with \"ace\" foundations.".into());
+        }
+        if self.empty == Empty::Refill
+            && (!matches!(
+                self.stock,
+                Stock::Waste {
+                    draw: 1,
+                    recycle: false,
+                    ..
+                }
+            ) || !matches!(self.foundations, Foundations::Ace { .. }))
         {
-            return invalid();
+            return Err(
+                "\"empty\": \"refill\" needs a waste stock that draws one card with no redeal, and \"ace\" foundations."
+                    .into(),
+            );
         }
         Ok(())
     }

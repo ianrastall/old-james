@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Westcliff",
-  "summary": "Start with three cards in each of ten columns, with the top card face up. Build down in alternating colors and move ordered sequences together. Any card or sequence can fill an empty column. Draw one card at a time with no redeal. Build the four foundations up by suit from ace to king.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Double Klondike · Draw Three",
-  "summary": "Draw three cards at a time and play only the top card of the waste. Redeal as often as you like. Build the columns down in alternating colors and place only kings or king-led sequences in empty columns. Build the foundations up by suit from ace to king.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

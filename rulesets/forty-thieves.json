@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Forty Thieves",
-  "summary": "Start with four face-up cards in each of ten columns. Move one exposed card at a time and build down by suit. Any card can fill an empty column. Draw one card at a time with no redeal. Build the eight foundations up by suit from ace to king.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

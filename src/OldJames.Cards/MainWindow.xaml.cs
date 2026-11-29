@@ -166,6 +166,7 @@ public sealed partial class MainWindow : Window
             _selected = null;
             _hint = null;
             _drawCards.Clear();
+            MoveNote.IsOpen = false;
             _game = game with { Info = reply.Game };
             _solitaireDeal = reply.Game.Multiplayer ? null : opening;
             _table = reply.Table;
@@ -259,6 +260,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _table = _core.Send(new Request { Undo = new Undo() }).Table;
+            MoveNote.IsOpen = false;
             _selected = null;
             _hint = null;
             SaveProgress();
@@ -282,16 +284,63 @@ public sealed partial class MainWindow : Window
             control.StartBringIntoView();
     }
 
-    private async void Rules_Click(object sender, RoutedEventArgs args)
+    private void Rules_Click(object sender, RoutedEventArgs args) => ShowRules(null);
+
+    // Shows the rules page; a rule named by a move explanation is set in bold and scrolled to.
+    private async void ShowRules(string? highlight)
     {
         if (_game is null) return;
-        await new ContentDialog
+        var page = new StackPanel { Spacing = 16 };
+        TextBlock Text(string text, string style) => new()
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources[style]
+        };
+        if (_game.Info.Rules.Length > 0) page.Children.Add(Text(_game.Info.Rules, "JupiterBodyTextStyle"));
+        FrameworkElement? marked = null;
+        foreach (var section in _game.Info.Sections)
+        {
+            var group = new StackPanel { Spacing = 8 };
+            group.Children.Add(Text(section.Heading, "JupiterPaneHeadingTextStyle"));
+            foreach (var rule in section.Rules)
+            {
+                var isMarked = rule.Id == highlight;
+                var block = Text(rule.Text, isMarked ? "JupiterBodyStrongTextStyle" : "JupiterBodyTextStyle");
+                if (isMarked) marked = block;
+                group.Children.Add(block);
+            }
+            page.Children.Add(group);
+        }
+        var dialog = new ContentDialog
         {
             Title = _game.Info.Name,
-            Content = new TextBlock { Text = _game.Info.Rules, TextWrapping = TextWrapping.Wrap },
+            Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             CloseButtonText = "Close",
             XamlRoot = Root.XamlRoot
-        }.ShowAsync();
+        };
+        if (marked is not null)
+            dialog.Opened += (_, _) => marked.StartBringIntoView();
+        await dialog.ShowAsync();
+    }
+
+    private void Explain(Explain request)
+    {
+        try
+        {
+            if (_core.Send(new Request { Explain = request }).Explanation is not { } reason) return;
+            MoveNote.Message = reason.Text;
+            var onPage = _game!.Info.Sections.SelectMany(s => s.Rules).Any(r => r.Id == reason.Rule);
+            if (onPage)
+            {
+                var show = new Button { Content = "Show rule" };
+                show.Click += (_, _) => ShowRules(reason.Rule);
+                MoveNote.ActionButton = show;
+            }
+            else MoveNote.ActionButton = null;
+            MoveNote.IsOpen = true;
+        }
+        catch (InvalidOperationException ex) { ShowProblem("The move could not be checked.", ex.Message); }
     }
 
     private async void Settings_Click(object sender, RoutedEventArgs args)
@@ -415,7 +464,9 @@ public sealed partial class MainWindow : Window
             var hasChoice = cardId != 0 && _table.Actions.Any(a => a.Card == cardId);
             var canDraw = CanSelectForDraw(zone.Id, cardId);
             var markedForDraw = canDraw && _drawCards.Contains(cardId);
-            var canClick = canDraw || hasChoice || (isTop && (targetAction is not null || directAction is not null));
+            // Where the game explains refused moves, every face-up card and every top place can be tried.
+            var canClick = canDraw || hasChoice || (isTop && (targetAction is not null || directAction is not null))
+                || (_game!.Info.Explains && (card is { Hidden: false } || isTop));
             var hintSource = _hint is { } hint && hint.Source == zone.Id && (hint.Card == 0 ? isTop : hint.Card == cardId);
             // In trick games the destination is the trick itself, so only the card is marked.
             var hintDestination = isTop && !_game!.Info.Multiplayer && _hint?.Destination == zone.Id;
@@ -506,6 +557,7 @@ public sealed partial class MainWindow : Window
     private void Tap(uint zone, Card? card, bool isTop)
     {
         if (_table is null || _game is null) return;
+        MoveNote.IsOpen = false;
         var actions = _table.Actions;
         if (card is not null && CanSelectForDraw(zone, card.Id))
         {
@@ -522,6 +574,18 @@ public sealed partial class MainWindow : Window
         if (actions.FirstOrDefault(a => a.Source == zone && a.Card == 0 && a.Selection is null) is { } action)
         {
             Apply(action, _table.Revision, false);
+            return;
+        }
+        var hasMoves = card is { Id: > 0 } && actions.Any(a => a.Card == card.Id);
+        if (_game.Info.Explains && !hasMoves)
+        {
+            // The card or place has no move here, so say which rule stops it.
+            var selected = _selected;
+            _selected = null;
+            Explain(selected is not null && isTop && selected.Id != card?.Id
+                ? new Explain { Card = selected.Id, Destination = zone }
+                : new Explain { Source = zone, Card = card?.Id ?? 0 });
+            Render();
             return;
         }
         if (card is { Id: > 0 })
@@ -580,7 +644,7 @@ public sealed partial class MainWindow : Window
             _selected = null;
             _hint = null;
             _drawCards.Clear();
-            if (!agent) Problem.IsOpen = false;
+            if (!agent) Problem.IsOpen = MoveNote.IsOpen = false;
             SaveProgress();
             Render();
             if (!agent) StartAgent();

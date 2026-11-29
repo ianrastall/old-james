@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "FreeCell",
-  "summary": "Build the foundations up in suit. Build down in alternating colors. Each free cell holds one card. You can move a sequence if there are enough free cells and empty columns to move it one card at a time.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",

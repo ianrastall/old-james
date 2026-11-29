@@ -12,6 +12,7 @@ message Request {
     Inspect inspect = 6;
     Checkpoint checkpoint = 7;
     SavedGame restore = 8;
+    Explain explain = 9;
   }
 }
 message Start { string ruleset = 1; uint64 seed = 2; }
@@ -20,6 +21,10 @@ message View { bool agent = 1; }
 message Undo {}
 message Inspect { string ruleset = 1; }
 message Checkpoint {}
+// Asks why a move is not allowed. card 0 asks about the source zone's own
+// action, such as drawing from the stock; destination 0 asks why the card
+// cannot move at all.
+message Explain { uint32 source = 1; uint32 card = 2; uint32 destination = 3; }
 message SavedGame {
   uint32 version = 1;
   Start start = 2;
@@ -32,6 +37,13 @@ message Reply {
   Table table = 3;
   GameInfo game = 4;
   SavedGame saved_game = 5;
+  // Set for Explain when a rule blocks the move.
+  Explanation explanation = 6;
+}
+message Explanation {
+  // The ID of the rule on the rules page.
+  string rule = 1;
+  string text = 2;
 }
 message GameInfo {
   string name = 1;
@@ -40,6 +52,19 @@ message GameInfo {
   string artwork = 4;
   // The game can suggest a move for the person's seat.
   bool hints = 5;
+  // The rules page, written from the ruleset's settings. Empty when the
+  // game has only its summary.
+  repeated RuleSection sections = 6;
+  // The game answers Explain requests.
+  bool explains = 7;
+}
+message RuleSection {
+  string heading = 1;
+  repeated RuleText rules = 2;
+}
+message RuleText {
+  string id = 1;
+  string text = 2;
 }
 message Table {
   uint64 revision = 1;

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "name": "Australian Patience",
-  "summary": "Start with four face-up cards in each column. Build down by suit. Move any face-up card together with the cards above it, even when the group is out of sequence. Empty columns take kings or king-led groups. Draw one card at a time with no redeal. Build the foundations up by suit from ace to king.",
   "artwork": "poker",
   "rules": {
     "type": "solitaire",
