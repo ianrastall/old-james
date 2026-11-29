@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.16.0</Version>
+    <Version>0.17.0</Version>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.26100.0</SupportedOSPlatformVersion>
     <PlatformTarget>x64</PlatformTarget>
@@ -33,7 +33,6 @@
     <Content Include="$(RepoRoot)assets\OldJames-icon.LICENSE" Link="OldJames-icon.LICENSE" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)rulesets\*.json" Link="rulesets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)core\target\$(RustProfile)\old_james_cards_core.dll" Link="old_james_cards_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(RepoRoot).build\runtime\*" Link="runtime\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildCardCore" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="cargo build --locked --target-dir target $(RustFlags)" WorkingDirectory="$(RepoRoot)core" />

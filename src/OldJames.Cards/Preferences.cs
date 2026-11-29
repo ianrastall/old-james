@@ -12,7 +12,6 @@ internal sealed class Preferences : IAccentPreferences
 
     public bool UseCustomAccent { get; set; }
     public string? CustomAccent { get; set; }
-    public string? ModelFile { get; set; }
     public string? Game { get; set; }
     public int WindowWidth { get; set; }
     public int WindowHeight { get; set; }
@@ -28,20 +27,6 @@ internal sealed class Preferences : IAccentPreferences
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             settings = new();
-        }
-
-        if (string.IsNullOrWhiteSpace(settings.ModelFile))
-        {
-            var seed = Path.Combine(AppContext.BaseDirectory, "model-path.txt");
-            try
-            {
-                if (File.Exists(seed))
-                    settings.ModelFile = File.ReadAllText(seed).Trim();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                System.Diagnostics.Trace.TraceWarning(ex.Message);
-            }
         }
         return settings;
     }

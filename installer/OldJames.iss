@@ -1,7 +1,7 @@
 [Setup]
 AppId={{DB656425-A6DD-43CB-9B71-61C5514A534E}
 AppName=Old James
-AppVersion=0.16.0
+AppVersion=0.17.0
 AppPublisher=Ian Rastall
 DefaultDirName={localappdata}\Programs\Old James Cards
 DisableProgramGroupPage=yes
@@ -24,22 +24,7 @@ Source: "..\.build\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 [Icons]
 Name: "{userprograms}\Old James\Old James"; Filename: "{app}\OldJames.Cards.exe"; WorkingDir: "{app}"; IconFilename: "{app}\OldJames.ico"
 
-[UninstallDelete]
+[InstallDelete]
+; Earlier versions bundled a local model runtime and a saved model path.
+Type: filesandordirs; Name: "{app}\runtime"
 Type: files; Name: "{app}\model-path.txt"
-
-[Code]
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  ModelPath: String;
-  Lines: TArrayOfString;
-begin
-  if CurStep <> ssPostInstall then
-    exit;
-  ModelPath := ExpandConstant('{param:MODELFILE|}');
-  if (ModelPath = '') or (not FileExists(ModelPath)) then
-    exit;
-  SetArrayLength(Lines, 1);
-  Lines[0] := ModelPath;
-  if not SaveStringsToUTF8File(ExpandConstant('{app}\model-path.txt'), Lines, False) then
-    RaiseException('Could not save the initial model path.');
-end;

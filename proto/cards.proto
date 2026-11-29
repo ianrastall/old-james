@@ -49,7 +49,8 @@ message Table {
   bool agent_turn = 5;
   bool can_undo = 6;
   bool finished = 7;
-  string player_view = 8;
+  reserved 8;
+  reserved "player_view";
   repeated string events = 9;
   uint32 hint_action = 10;
   // The built-in opponent's choice for the seat to act; 0 when the game has none.

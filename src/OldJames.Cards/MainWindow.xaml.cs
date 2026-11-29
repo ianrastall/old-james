@@ -15,7 +15,6 @@ using System.Security.Cryptography;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.UI.ViewManagement;
-using WinRT.Interop;
 using CardAction = OldJames.Cards.Protocol.Action;
 
 namespace OldJames.Cards;
@@ -42,12 +41,10 @@ public sealed partial class MainWindow : Window
     private Start? _solitaireDeal;
     private Card? _selected;
     private CardAction? _hint;
-    private ModelOpponent? _opponent;
     private CancellationTokenSource? _turn;
     private bool _loadingGames;
     private bool _canSave;
     private bool _closed;
-    private string? _modelStatus;
     private double _cardSize = 76 * CardScale;
 
     internal MainWindow(Preferences preferences, AccentService accent)
@@ -82,7 +79,6 @@ public sealed partial class MainWindow : Window
     {
         _closed = true;
         CancelTurn();
-        _opponent?.Dispose();
         _core.Dispose();
         _systemColors.ColorValuesChanged -= SystemColorsChanged;
         _accent.Changed -= Render;
@@ -167,7 +163,6 @@ public sealed partial class MainWindow : Window
             var reply = restored ?? _core.Send(new Request { Start = opening });
 
             CancelTurn();
-            _modelStatus = null;
             _selected = null;
             _hint = null;
             _drawCards.Clear();
@@ -301,18 +296,7 @@ public sealed partial class MainWindow : Window
 
     private async void Settings_Click(object sender, RoutedEventArgs args)
     {
-        var dialog = new SettingsDialog(_preferences, _accent, WindowNative.GetWindowHandle(this)) { XamlRoot = Root.XamlRoot };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
-        if (_preferences.ModelFile != dialog.SelectedModel)
-        {
-            CancelTurn();
-            _opponent?.Dispose();
-            _opponent = null;
-            _preferences.ModelFile = dialog.SelectedModel;
-            _preferences.Save();
-            _modelStatus = null;
-            StartAgent();
-        }
+        await new SettingsDialog(_accent) { XamlRoot = Root.XamlRoot }.ShowAsync();
     }
 
     private async void OpenRulesets_Click(object sender, RoutedEventArgs args)
@@ -374,7 +358,7 @@ public sealed partial class MainWindow : Window
         HintButton.IsEnabled = HintMenu.IsEnabled = table.HintAction != 0;
         HintText.Visibility = _hint is null ? Visibility.Collapsed : Visibility.Visible;
         HintText.Text = _hint is null ? string.Empty : $"Hint: {_hint.Label}";
-        Status.Text = _modelStatus is null ? table.Status : $"{_modelStatus}   |   {table.Status}";
+        Status.Text = table.Status;
         PlayLog.Text = string.Join(Environment.NewLine, table.Events);
         LogScroll.ChangeView(null, double.MaxValue, null, disableAnimation: true);
     }
@@ -637,10 +621,10 @@ public sealed partial class MainWindow : Window
         if (_closed || _table?.AgentTurn != true || _turn is not null || _game is null) return;
         Problem.IsOpen = false;
         _turn = new CancellationTokenSource();
-        _ = RunAgentAsync(_turn, _game.Info);
+        _ = RunAgentAsync(_turn);
     }
 
-    private async Task RunAgentAsync(CancellationTokenSource turn, GameInfo game)
+    private async Task RunAgentAsync(CancellationTokenSource turn)
     {
         try
         {
@@ -654,38 +638,19 @@ public sealed partial class MainWindow : Window
                     move = view.Actions[0];
                     await Task.Delay(120, turn.Token);
                 }
-                else if (view.AgentAction != 0)
-                {
-                    // Built-in opponents answer at once; pause so each play can be followed.
-                    move = view.Actions.First(a => a.Id == view.AgentAction);
-                    await Task.Delay(600, turn.Token);
-                }
                 else
                 {
-                    if (_opponent?.IsRunning != true)
-                    {
-                        _opponent?.Dispose();
-                        _opponent = null;
-                        _modelStatus = "Loading local model…";
-                        Render();
-                        // Start the server off the UI thread: process start-up work must not run
-                        // inside XAML callbacks such as Loaded, which fail fast on re-entrancy.
-                        var modelFile = _preferences.ModelFile;
-                        var runtime = await Task.Run(() => ModelOpponent.OpenAsync(modelFile, turn.Token), turn.Token);
-                        if (!ReferenceEquals(_turn, turn)) { runtime.Dispose(); return; }
-                        _opponent = runtime;
-                    }
-                    _modelStatus = "Opponent thinking…";
-                    Render();
-                    var chosen = await _opponent.ChooseActionAsync(game, view, turn.Token);
-                    move = view.Actions.First(a => a.Id == chosen);
+                    // Built-in opponents answer at once; pause so each play can be followed.
+                    move = view.Actions.FirstOrDefault(a => a.Id == view.AgentAction)
+                        ?? throw new InvalidOperationException("The opponent has no move for this turn.");
+                    await Task.Delay(600, turn.Token);
                 }
                 if (!ReferenceEquals(_turn, turn)) return;
                 Apply(move, view.Revision, true);
             }
         }
         catch (OperationCanceledException) when (turn.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
             if (ReferenceEquals(_turn, turn)) ShowProblem("Opponent paused", ex.Message);
         }
@@ -694,7 +659,6 @@ public sealed partial class MainWindow : Window
             if (ReferenceEquals(_turn, turn))
             {
                 _turn = null;
-                _modelStatus = null;
                 Render();
             }
             turn.Dispose();

@@ -597,7 +597,6 @@ impl Game {
         use wire::zone::Layout::Hand;
         let viewer = usize::from(agent);
         let opponent = 1 - viewer;
-        let dealer = NAMES[self.button];
         let stud = self.rules.variant == Variant::Stud;
         let community = matches!(self.rules.variant, Variant::Holdem | Variant::Omaha);
         let hand = |seat: usize, id, row| {
@@ -670,32 +669,9 @@ impl Game {
             }
             label
         };
-        let shared = if stud {
-            format!(
-                "Your exposed cards: {}. Opponent’s exposed cards: {}. ",
-                cards_text(stud_upcards(&self.hands[viewer])),
-                cards_text(stud_upcards(&self.hands[opponent]))
-            )
-        } else if community {
-            format!("Board: {}. ", cards_text(&self.board))
-        } else {
-            String::new()
-        };
-        let player_view = format!(
-            "You are {}. Your cards: {}. {shared}Pot: {}. Button: {}. Remaining stacks: You (human) {}, Old James {}. Current contributions: human {}, Old James {}. {status}.",
-            NAMES[viewer],
-            cards_text(&self.hands[viewer]),
-            self.pot,
-            dealer,
-            self.chips[0],
-            self.chips[1],
-            self.stake[0],
-            self.stake[1]
-        );
         wire::Table {
             zones,
             status,
-            player_view,
             agent_turn: self.actor() == 1,
             finished: self.settled && self.chips.contains(&0),
             events: self.events.clone(),

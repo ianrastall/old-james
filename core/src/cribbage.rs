@@ -384,23 +384,6 @@ impl Game {
                 }
             }
         };
-        let sequence = self
-            .sequence
-            .iter()
-            .map(|(seat, card)| format!("{} {}", NAMES[*seat], card.short()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let player_view = format!(
-            "You are {}. Dealer: {}. Your playable cards: {}. Starter: {}. Count: {}. Cards in this count: {}. Score: You {}, Old James {}. {status}.",
-            NAMES[viewer],
-            NAMES[self.dealer],
-            cards_text(&shown[viewer]),
-            self.starter.map_or("face down".into(), Card::short),
-            self.count,
-            sequence,
-            self.scores[0],
-            self.scores[1],
-        );
         wire::Table {
             zones,
             status: format!(
@@ -409,19 +392,10 @@ impl Game {
             ),
             agent_turn: self.actor() == 1,
             finished: self.phase == Phase::Finished,
-            player_view,
             events: self.events.clone(),
             ..Default::default()
         }
     }
-}
-
-fn cards_text(cards: &[Card]) -> String {
-    cards
-        .iter()
-        .map(|c| c.short())
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn value(card: Card) -> u8 {

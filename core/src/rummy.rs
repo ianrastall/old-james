@@ -503,23 +503,9 @@ impl Game {
             _ => self.result.clone(),
         };
         let score = format!("You {} · Old James {}", self.scores[0], self.scores[1]);
-        let groups = self
-            .groups
-            .iter()
-            .map(|(seat, cards)| format!("{}: {}", NAMES[*seat], cards_text(cards)))
-            .collect::<Vec<_>>()
-            .join("; ");
-        let player_view = format!(
-            "You are {}. Your hand: {}. Stock: {} cards. Discard: {}. Melds: {groups}. {score}. {status}.",
-            NAMES[viewer],
-            cards_text(&self.hands[viewer]),
-            self.stock.len(),
-            discard.map_or("empty".into(), |c| c.short())
-        );
         wire::Table {
             zones,
             status: format!("{status}   |   {score}"),
-            player_view,
             agent_turn: self.actor() == 1,
             finished: self.phase == Phase::Finished,
             events: self.events.clone(),

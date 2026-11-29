@@ -73,8 +73,7 @@ deals. On your turn in these games, select
 **Hint** or press **Ctrl+H** to see what the built-in player would do. The
 suggested card or action is marked and left for you to play.
 
-The **Settings** dialog still accepts a local GGUF model, and the installer
-still bundles llama.cpp, but no bundled game uses them.
+The **Settings** dialog sets the accent color.
 
 Each game saves its table locally after every move, including solitaire undo
 history. Select a game to return to its table. Reopening Old James returns to
@@ -96,8 +95,7 @@ Build on Windows 11 24H2 or later with .NET SDK 10.0.113, Rust with the x64
 MSVC build tools, and Inno Setup 6. Clone [Jupiter.UI](https://github.com/ianrastall/jupiter-ui)
 into a `jupiter-ui` folder alongside `old-james`.
 Run `pwsh -File build.ps1` to build `dist/Old-James-Setup.exe`. The installer
-includes the app runtimes and can seed the local GGUF path via
-`/MODELFILE="D:\path\to\model.gguf"`. Settings and custom rulesets are stored
+includes the app runtimes. Settings and custom rulesets are stored
 under `%LOCALAPPDATA%\Old James Cards`, along with saved games.
 
 Run `cargo test --locked --manifest-path core/Cargo.toml` for the rules engine

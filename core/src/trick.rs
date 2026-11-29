@@ -607,7 +607,6 @@ impl Game {
         use wire::zone::Layout::Hand;
         let viewer = if agent { self.actor() } else { 0 };
         let mut zones = Vec::new();
-        let mut view = Vec::new();
         let dummy = self.declarer.map(|d| (d + 2) % 4);
         let dummy_visible = dummy.filter(|_| !self.trick.is_empty() || !self.last_trick.is_empty());
         for seat in [2, 1, 3, 0] {
@@ -642,12 +641,6 @@ impl Game {
                 cards,
                 hand.len(),
             ));
-            if visible {
-                view.push(format!(
-                    "{seat_name} hand: {}",
-                    hand.iter().map(|c| c.short()).collect::<Vec<_>>().join(" ")
-                ));
-            }
         }
         let active_trick = if self.trick.is_empty() {
             &self.last_trick
@@ -676,12 +669,6 @@ impl Game {
             active_trick.iter().map(|(_, c)| c.view()).collect(),
             active_trick.len(),
         ));
-        let trick_line = SEATS
-            .iter()
-            .zip(self.tricks)
-            .map(|(s, n)| format!("{s} {n}"))
-            .collect::<Vec<_>>()
-            .join(" · ");
         let context = self
             .contract
             .map_or(String::new(), |b| format!(" · {}", b.label()));
@@ -706,15 +693,11 @@ impl Game {
             status = format!("Board {} · {status} · {vulnerability}", self.deal);
         }
         let score = self.score_line();
-        view.push(format!(
-            "{status}. {label}: {played}. Tricks: {trick_line}. Score: {score}."
-        ));
         wire::Table {
             zones,
             status: format!("{status}   |   {score}"),
             agent_turn: self.actor() != 0,
             finished: self.phase == Phase::Finished,
-            player_view: view.join("\n"),
             events: self.events.clone(),
             ..Default::default()
         }

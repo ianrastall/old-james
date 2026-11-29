@@ -637,25 +637,9 @@ impl Game {
             "North–South {}   ·   East–West {}",
             self.scores[0], self.scores[1]
         );
-        let up = if matches!(self.phase, Phase::Order | Phase::Call | Phase::Discard) {
-            self.upcard
-                .map_or(String::new(), |c| format!(" Upcard {}.", c.short()))
-        } else {
-            String::new()
-        };
-        let player_view = format!(
-            "You are {}. Your partner is {}. Dealer {}. Your hand: {}. {status}{trump}.{up} {score}. Tricks this deal: North–South {}, East–West {}. {label}: {trick}.",
-            SEATS[viewer],
-            SEATS[(viewer + 2) % 4],
-            SEATS[self.dealer],
-            card_text(&self.hands[viewer]),
-            self.tricks[0],
-            self.tricks[1]
-        );
         wire::Table {
             zones,
             status: format!("{status}{trump}   |   {score}"),
-            player_view,
             agent_turn: self.actor() != 0,
             finished: self.phase == Phase::Finished,
             events: self.events.clone(),
