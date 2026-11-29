@@ -3,7 +3,8 @@
 //! Openings: 1NT 15–17 balanced, 2NT 20–21 balanced, one of a suit with
 //! 12–21 (five-card majors, otherwise the longer minor), weak twos with a
 //! six-card suit and 5–10, three-level preempts with seven cards. Responses
-//! and overcalls are natural. After that each seat estimates the partnership's
+//! and overcalls are natural; a hand of 17 or more points too strong to
+//! overcall doubles, and partner must bid. After that each seat estimates the partnership's
 //! strength and fits from what partner's calls have shown and bids the
 //! contract the partnership can expect to make: game at 25 points, slam at 33.
 //!
@@ -290,6 +291,7 @@ fn read(prior: &[(usize, Move)], seat: usize, call: Move, pictures: &mut [Pictur
             },
             call,
         ) => read_response(opening, call, p),
+        (Situation::Overcall, Move::Double) => p.hcp(17, 37),
         (Situation::Overcall, Move::Bid(v)) => match (level_of(v), strain_of(v)) {
             (_, NT) => {
                 p.hcp(15, 19);
@@ -601,6 +603,10 @@ fn overcall(hand: &Hand, calls: &[(usize, Move)]) -> Option<Move> {
     if hand.balanced() && (15..=19).contains(&hcp) && level_of(cheapest(NT)) == 1 {
         return Some(Move::Bid(cheapest(NT)));
     }
+    // Too strong for a suit overcall: double, and partner must bid.
+    if hcp >= 17 {
+        return Some(Move::Double);
+    }
     let suit = (0..4)
         .filter(|&s| hand.len[s] >= 5)
         .max_by_key(|&s| (hand.len[s], s))?;
@@ -692,6 +698,10 @@ fn later(hand: &Hand, seat: usize, calls: &[(usize, Move)]) -> Move {
     if in_game && target.is_none_or(|(level, _)| level < 6) {
         return Move::Pass;
     }
+    // Without the values for game, answer partner's double in a suit.
+    if answering_double(calls, seat) && target.is_none_or(|(level, _)| level == 0) {
+        return describe(hand, seat, calls, &cheapest).unwrap_or(Move::Pass);
+    }
 
     if let Some((level, s)) = target {
         if level > 0 {
@@ -755,9 +765,33 @@ fn penalty(hcp: u8, partner: &Picture, contract: u8) -> bool {
     level_of(contract) >= 2 && needed - expected >= 2.0
 }
 
+/// Whether partner's last call was a double in place of an overcall, with the
+/// opponents silent since: this seat must bid.
+fn answering_double(calls: &[(usize, Move)], seat: usize) -> bool {
+    let partner = (seat + 2) % 4;
+    calls
+        .iter()
+        .rposition(|(who, m)| *who == partner && !matches!(m, Move::Pass))
+        .is_some_and(|i| {
+            calls[i].1 == Move::Double
+                && situation(&calls[..i], partner) == Situation::Overcall
+                && calls[i + 1..]
+                    .iter()
+                    .all(|(who, m)| who % 2 == seat % 2 || matches!(m, Move::Pass))
+        })
+}
+
 /// Whether partner's last bid asks this seat to bid again.
 fn partner_forced(calls: &[(usize, Move)], seat: usize) -> bool {
     let partner = (seat + 2) % 4;
+    let opponents_bid_since = |i: usize| {
+        calls[i + 1..]
+            .iter()
+            .any(|(who, m)| who % 2 != seat % 2 && !matches!(m, Move::Pass))
+    };
+    if answering_double(calls, seat) {
+        return true;
+    }
     let Some(i) = calls
         .iter()
         .rposition(|(who, m)| *who == partner && matches!(m, Move::Bid(_)))
@@ -768,10 +802,7 @@ fn partner_forced(calls: &[(usize, Move)], seat: usize) -> bool {
         unreachable!()
     };
     // The opponents bidding since takes the obligation away.
-    if calls[i + 1..]
-        .iter()
-        .any(|(who, m)| who % 2 != seat % 2 && !matches!(m, Move::Pass))
-    {
+    if opponents_bid_since(i) {
         return false;
     }
     match situation(&calls[..i], partner) {
@@ -813,9 +844,12 @@ fn describe(
         return Some(Move::Bid(cheapest(own)));
     }
     let top = current(calls).map_or(0, |(_, t, _)| level_of(t));
+    let theirs = |s: usize| bid_by(calls, (seat + 1) % 4, s) || bid_by(calls, (seat + 3) % 4, s);
     if let Some(s) = (0..4)
         .rev()
-        .filter(|&s| hand.len[s] >= 4 && !bid_by(calls, seat, s) && !bid_by(calls, partner, s))
+        .filter(|&s| {
+            hand.len[s] >= 4 && !bid_by(calls, seat, s) && !bid_by(calls, partner, s) && !theirs(s)
+        })
         .filter(|&s| level_of(cheapest(s)) <= top.max(1))
         .max_by_key(|&s| (hand.len[s], s))
     {
@@ -1009,5 +1043,28 @@ mod tests {
         assert_eq!(call("AQ54.K3.Q72.5432", 1, &calls), Move::Pass);
         let calls = [(0, b(1, CLUBS)), (1, b(1, SPADES)), (2, Move::Pass)];
         assert_eq!(call("K54.Q93.J872.543", 3, &calls), b(2, SPADES));
+    }
+
+    #[test]
+    fn strong_hands_double_and_partner_answers() {
+        // 21 points, five hearts and two doubletons: too strong to overcall,
+        // not balanced for notrump.
+        let opened = [(0, b(1, CLUBS))];
+        assert_eq!(call("AK54.AKJ54.K2.Q2", 1, &opened), Move::Double);
+        let mut calls = opened.to_vec();
+        calls.push((1, Move::Double));
+        assert_eq!(pictures(&calls)[1].hcp, (17, 37));
+        assert!(
+            reason(&hand("AK54.AKJ54.K2.Q2"), 1, &opened, Move::Double)
+                .contains("at least 17 high-card points")
+        );
+        // A weak partner still bids, and not in the opponents' suit.
+        calls.push((2, Move::Pass));
+        assert_eq!(call("J73.Q52.8643.J54", 3, &calls), b(1, DIAMONDS));
+        assert!(answering_double(&calls, 3));
+        // A bid by the opener's partner takes the obligation away.
+        let mut contested = calls.clone();
+        contested[2] = (2, b(1, DIAMONDS));
+        assert!(!answering_double(&contested, 3));
     }
 }
