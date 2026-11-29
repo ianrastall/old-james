@@ -5,39 +5,9 @@
 //! the page cannot disagree with the rules the engine plays.
 
 use super::{Build, Empty, FaceUp, Foundations, Groups, Rules, Stock};
-use crate::card::{Card, Suit};
-
-pub struct Section {
-    pub heading: &'static str,
-    pub rules: Vec<(&'static str, String)>,
-}
-
-/// "one" to "twelve", then digits.
-pub fn number(n: usize) -> String {
-    const WORDS: [&str; 13] = [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve",
-    ];
-    WORDS
-        .get(n)
-        .map_or_else(|| n.to_string(), |w| (*w).to_string())
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-/// "clubs", "clubs and spades", "clubs, hearts and spades".
-pub fn list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
+use crate::Section;
+use crate::card::Card;
+use crate::words::{capitalized, list, number};
 
 /// "column 3", "columns 2 to 7", "columns 1, 3 and 5" for zero-based indexes.
 fn columns(indexes: &[usize]) -> String {
@@ -74,21 +44,6 @@ fn cards(n: usize) -> String {
         "one card".into()
     } else {
         format!("{} cards", number(n))
-    }
-}
-
-/// "a 7", "an 8", "an ace".
-pub fn a(rank: u8) -> String {
-    let name = Card {
-        id: 0,
-        suit: Suit::Clubs,
-        rank,
-    }
-    .rank();
-    if matches!(rank, 1 | 8) {
-        format!("an {name}")
-    } else {
-        format!("a {name}")
     }
 }
 

@@ -1,24 +1,12 @@
 //! Says which rule blocks a move the person tried. Each reason names the rule
 //! ID used on the rules page.
 
-use super::text::{a, number};
 use super::{
     Build, CELL, COLUMN, Empty, FOUNDATION, Foundations, Game, Groups, STOCK, Stock, WASTE,
 };
 use crate::card::Card;
-
-#[derive(Debug, PartialEq)]
-pub struct Explanation {
-    pub rule: &'static str,
-    pub text: String,
-}
-
-fn because(rule: &'static str, text: impl Into<String>) -> Option<Explanation> {
-    Some(Explanation {
-        rule,
-        text: text.into(),
-    })
-}
+use crate::words::{a, number};
+use crate::{Explanation, because};
 
 /// "no empty columns", "one empty column", "three empty columns".
 fn some(n: usize, noun: &str) -> String {

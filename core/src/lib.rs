@@ -7,6 +7,7 @@ mod rummy;
 mod solitaire;
 mod tableau;
 mod trick;
+mod words;
 
 use prost::Message;
 use serde::Deserialize;
@@ -59,6 +60,17 @@ enum Rules {
     Partnership(partnership::Rules),
 }
 
+impl Rules {
+    /// The rules page written from the rules, for families that have one.
+    fn sections(&self) -> Vec<Section> {
+        match self {
+            Self::Solitaire(rules) => rules.sections(),
+            Self::Tableau(rules) => rules.sections(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Ruleset {
     fn read(json: &str) -> Result<Self, String> {
         let ruleset: Self =
@@ -72,7 +84,7 @@ impl Ruleset {
         if ruleset.summary.len() > 4000 {
             return Err("\"summary\" must be at most 4000 characters.".into());
         }
-        if ruleset.summary.trim().is_empty() && !matches!(ruleset.rules, Rules::Solitaire(_)) {
+        if ruleset.summary.trim().is_empty() && ruleset.rules.sections().is_empty() {
             return Err("\"summary\" must describe the game's rules.".into());
         }
         match &ruleset.rules {
@@ -92,25 +104,23 @@ impl Ruleset {
         wire::GameInfo {
             name: self.name.clone(),
             rules: self.summary.trim().to_string(),
-            sections: match &self.rules {
-                Rules::Solitaire(rules) => rules
-                    .sections()
-                    .into_iter()
-                    .map(|section| wire::RuleSection {
-                        heading: section.heading.into(),
-                        rules: section
-                            .rules
-                            .into_iter()
-                            .map(|(id, text)| wire::RuleText {
-                                id: id.into(),
-                                text,
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            },
-            explains: matches!(self.rules, Rules::Solitaire(_)),
+            sections: self
+                .rules
+                .sections()
+                .into_iter()
+                .map(|section| wire::RuleSection {
+                    heading: section.heading.into(),
+                    rules: section
+                        .rules
+                        .into_iter()
+                        .map(|(id, text)| wire::RuleText {
+                            id: id.into(),
+                            text,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            explains: matches!(self.rules, Rules::Solitaire(_) | Rules::Tableau(_)),
             artwork: match self.artwork {
                 Artwork::Poker => "poker",
                 Artwork::Bridge => "bridge",
@@ -127,6 +137,26 @@ impl Ruleset {
             },
         }
     }
+}
+
+/// A rule that blocks a move, with the ID of that rule on the rules page.
+#[derive(Debug, PartialEq)]
+struct Explanation {
+    rule: &'static str,
+    text: String,
+}
+
+fn because(rule: &'static str, text: impl Into<String>) -> Option<Explanation> {
+    Some(Explanation {
+        rule,
+        text: text.into(),
+    })
+}
+
+/// A section of a rules page written from a game's rules.
+struct Section {
+    heading: &'static str,
+    rules: Vec<(&'static str, String)>,
 }
 
 struct Choice<T> {
@@ -443,14 +473,18 @@ impl Engine {
             Command::Explain(request) => {
                 let game = &self.session.as_ref().ok_or("Start a game first.")?.game;
                 let explanation = match game {
-                    Game::Solitaire(game, _) => game
-                        .explain(request.source, request.card, request.destination)
-                        .map(|reason| wire::Explanation {
-                            rule: reason.rule.into(),
-                            text: reason.text,
-                        }),
+                    Game::Solitaire(game, _) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
+                    Game::Tableau(game, _) => {
+                        game.explain(request.source, request.card, request.destination)
+                    }
                     _ => None,
-                };
+                }
+                .map(|reason| wire::Explanation {
+                    rule: reason.rule.into(),
+                    text: reason.text,
+                });
                 return Ok(wire::Reply {
                     explanation,
                     ..Default::default()

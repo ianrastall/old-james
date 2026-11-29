@@ -26,8 +26,8 @@ The original Klondike and Double Klondike entries draw one card at a time.
 Both Draw Three entries allow unlimited redeals. Rules for the individual
 variants are available from **Rules** in the app.
 
-In solitaire, the rules page is written from the game's ruleset settings, so
-it always describes the rules being played. Select a card that cannot move, or
+In solitaire, including Pyramid and TriPeaks, the rules page is written from
+the rules the engine plays, so it always describes the game in front of you. Select a card that cannot move, or
 a place the selected card cannot go, and Old James names the rule that stops
 it. **Show rule** opens the rules page at that rule.
 
@@ -91,9 +91,9 @@ select **Game → Reload games**. Use the [bundled rulesets](rulesets/) as
 examples. The engine validates supported rules and fields when it loads each
 file. The solitaire family lets rulesets configure deck composition, the
 deal, column building, movable groups, stock, cells, and foundations.
-Solitaire files need no `summary`: the engine writes the rules page from the
-settings, and a `summary`, if present, appears above it. Every other family
-needs a `summary`. If a file has a mistake, the message names the setting.
+Solitaire and tableau (Pyramid and TriPeaks) files need no `summary`: the
+engine writes the rules page from the rules, and a `summary`, if present,
+appears above it. Every other family needs a `summary`. If a file has a mistake, the message names the setting.
 Multiplayer files select a supported rules family and its parameters. A
 mechanic outside those families needs a new engine primitive.
 

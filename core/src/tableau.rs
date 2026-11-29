@@ -5,9 +5,13 @@ use crate::{
 };
 use serde::Deserialize;
 
+mod rules;
+
 const STOCK: u32 = 1;
 const WASTE: u32 = 2;
 const FIRST_CELL: u32 = 10;
+// Redeals allowed, by mode: Pyramid, TriPeaks.
+const REDEALS: [u8; 2] = [2, 0];
 const PYRAMID: &[&[u32]] = &[
     &[6],
     &[5, 7],
@@ -91,7 +95,7 @@ impl Game {
             stock,
             waste,
             moves: 0,
-            redeals_left: if rules.mode == Mode::Pyramid { 2 } else { 0 },
+            redeals_left: REDEALS[rules.mode as usize],
         }
     }
 
