@@ -221,9 +221,9 @@ impl Game {
         self.pay(1 - self.button, big);
         self.wagers = 1;
         self.events.push(format!(
-            "{} posts {small}; {} posts {big}.",
-            NAMES[self.button],
-            NAMES[1 - self.button]
+            "{}; {}.",
+            card::act(NAMES[self.button], &format!("post {small}")),
+            card::act(NAMES[1 - self.button], &format!("post {big}"))
         ));
         if effective == small {
             self.run_out_or_draw();
@@ -401,7 +401,7 @@ impl Game {
                 }
             }
             Move::Fold => {
-                self.events.push(format!("{} folds", NAMES[seat]));
+                self.events.push(card::act(NAMES[seat], "fold"));
                 self.award(Some(other), false);
             }
             Move::Match => {
@@ -409,16 +409,16 @@ impl Game {
                     let chips = self.bring_in();
                     self.pay(seat, chips);
                     self.events
-                        .push(format!("{} brings in {chips}", NAMES[seat]));
+                        .push(card::act(NAMES[seat], &format!("bring in {chips}")));
                     self.pending[seat] = false;
                     self.turn = other;
                     return;
                 }
                 let owed = self.stake[other].saturating_sub(self.stake[seat]);
                 self.events.push(if owed > 0 {
-                    format!("{} calls {owed}", NAMES[seat])
+                    card::act(NAMES[seat], &format!("call {owed}"))
                 } else {
-                    format!("{} checks", NAMES[seat])
+                    card::act(NAMES[seat], "check")
                 });
                 self.pay(seat, owed);
                 self.pending[seat] = false;
@@ -434,11 +434,11 @@ impl Game {
                 let to = self.raise_to().unwrap();
                 self.events.push(
                     if self.rules.variant == Variant::Stud && self.street == 0 && self.wagers == 0 {
-                        format!("{} completes to {to}", NAMES[seat])
+                        card::act(NAMES[seat], &format!("complete to {to}"))
                     } else if self.stake == [0, 0] {
-                        format!("{} bets {to}", NAMES[seat])
+                        card::act(NAMES[seat], &format!("bet {to}"))
                     } else {
-                        format!("{} raises to {to}", NAMES[seat])
+                        card::act(NAMES[seat], &format!("raise to {to}"))
                     },
                 );
                 self.pay(seat, to - self.stake[seat]);

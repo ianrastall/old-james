@@ -297,7 +297,7 @@ impl Game {
         match action {
             Move::Next => self.deal(),
             Move::Pass => {
-                self.events.push(format!("{name} passes on the upcard"));
+                self.events.push(card::act(name, "pass on the upcard"));
                 if seat == self.dealer {
                     self.phase = Phase::Draw;
                     self.must_draw = true;
@@ -308,7 +308,8 @@ impl Game {
                 let take = matches!(action, Move::Take);
                 let card = if take {
                     let card = self.discard.pop().unwrap();
-                    self.events.push(format!("{name} takes {}", card.short()));
+                    self.events
+                        .push(card::act(name, &format!("take {}", card.short())));
                     self.picked[seat].push(card);
                     card
                 } else {
@@ -316,7 +317,7 @@ impl Game {
                         self.stock.extend(self.discard.drain(..).rev());
                         self.turned = true;
                     }
-                    self.events.push(format!("{name} draws from stock"));
+                    self.events.push(card::act(name, "draw from stock"));
                     self.stock.pop().unwrap()
                 };
                 self.taken = take.then_some(card.id);
@@ -330,7 +331,7 @@ impl Game {
                 self.discard.push(card);
                 self.tossed[seat].push(card);
                 self.events
-                    .push(format!("{name} discards {}", card.short()));
+                    .push(card::act(name, &format!("discard {}", card.short())));
                 if matches!(action, Move::Knock(_)) {
                     self.knock();
                 } else if self.hands[seat].is_empty() {
@@ -348,7 +349,7 @@ impl Game {
             Move::Meld(mask) => {
                 let group = select(&self.hands[seat], mask);
                 self.events
-                    .push(format!("{name} melds {}", cards_text(&group)));
+                    .push(card::act(name, &format!("meld {}", cards_text(&group))));
                 for card in &group {
                     self.remove(card.id);
                 }
@@ -363,7 +364,7 @@ impl Game {
                 self.groups[group].1.push(card);
                 sort(&mut self.groups[group].1);
                 self.events
-                    .push(format!("{name} lays off {}", card.short()));
+                    .push(card::act(name, &format!("lay off {}", card.short())));
                 self.showed[seat] = true;
                 if self.hands[seat].is_empty() {
                     self.basic_out();
@@ -427,8 +428,8 @@ impl Game {
         let won = self.scores[winner] >= self.rules.target;
         self.phase = if won { Phase::Finished } else { Phase::Between };
         self.result = format!(
-            "{action} · {} scores {points}{}",
-            NAMES[winner],
+            "{action} · {}{}",
+            card::act(NAMES[winner], &format!("score {points}")),
             if won { " · Match over" } else { "" }
         );
     }

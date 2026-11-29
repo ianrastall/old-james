@@ -132,7 +132,9 @@ fn pack(category: u32, ranks: &[u8]) -> u32 {
 /// 13 for ace-high.
 fn straight(ranks: u16) -> Option<u8> {
     let ext = (u32::from(ranks) << 1) | (u32::from(ranks) >> 12 & 1);
-    (4..=13u8).rev().find(|&top| (ext >> (top - 4)) & 0x1f == 0x1f)
+    (4..=13u8)
+        .rev()
+        .find(|&top| (ext >> (top - 4)) & 0x1f == 0x1f)
 }
 
 /// The `count` highest ranks in a set.
@@ -541,7 +543,11 @@ impl<'a> Spot<'a> {
             total += compare(own, rival.value);
             count += 1;
         }
-        if count == 0 { 0.5 } else { total / f64::from(count) }
+        if count == 0 {
+            0.5
+        } else {
+            total / f64::from(count)
+        }
     }
 
     /// Weights each world by how well the other player's hand fits their
@@ -630,7 +636,12 @@ impl<'a> Spot<'a> {
                 let mine = if self.i_drew() {
                     value(&self.mine)
                 } else {
-                    value(&redraw(&self.mine, simple_draw(&self.mine), &world.pool[..5], 0))
+                    value(&redraw(
+                        &self.mine,
+                        simple_draw(&self.mine),
+                        &world.pool[..5],
+                        0,
+                    ))
                 };
                 let theirs = if world.drawn.is_empty() {
                     value(&redraw(
@@ -705,7 +716,11 @@ impl<'a> Spot<'a> {
             .count() as f64;
         let left = (self.variant.last_street() - game.street) as f64;
         let roll: f64 = rng.random();
-        let raise_at = if left == 0.0 { style.last_bet } else { style.bet } + style.reraise * raises;
+        let raise_at = if left == 0.0 {
+            style.last_bet
+        } else {
+            style.bet
+        } + style.reraise * raises;
         if can_raise && chance >= raise_at {
             let slowplay = owed == 0 && left > 0.0 && chance > 0.85 && roll < style.slowplay;
             return if slowplay { Move::Match } else { Move::Raise };
@@ -723,7 +738,11 @@ impl<'a> Spot<'a> {
             };
         }
         let need = f64::from(owed) / f64::from(game.pot + owed) + style.call_margin * left;
-        if chance >= need { Move::Match } else { Move::Fold }
+        if chance >= need {
+            Move::Match
+        } else {
+            Move::Fold
+        }
     }
 }
 
@@ -849,12 +868,23 @@ mod tests {
 
     #[test]
     fn built_in_play_is_legal_and_beats_simple_players() {
-        for variant in [Variant::Holdem, Variant::Omaha, Variant::Draw, Variant::Stud] {
+        for variant in [
+            Variant::Holdem,
+            Variant::Omaha,
+            Variant::Draw,
+            Variant::Stud,
+        ] {
             let hands = if variant == Variant::Omaha { 15 } else { 30 };
             let (vs_station, _) = duel(variant, hands, &built_in, &station);
             let (vs_maniac, _) = duel(variant, hands, &built_in, &maniac);
-            assert!(vs_station > 0.0, "{variant:?} against a calling player: {vs_station}");
-            assert!(vs_maniac > 0.0, "{variant:?} against a raising player: {vs_maniac}");
+            assert!(
+                vs_station > 0.0,
+                "{variant:?} against a calling player: {vs_station}"
+            );
+            assert!(
+                vs_maniac > 0.0,
+                "{variant:?} against a raising player: {vs_maniac}"
+            );
         }
     }
 
@@ -913,7 +943,12 @@ mod tests {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(200);
-        for variant in [Variant::Holdem, Variant::Omaha, Variant::Draw, Variant::Stud] {
+        for variant in [
+            Variant::Holdem,
+            Variant::Omaha,
+            Variant::Draw,
+            Variant::Stud,
+        ] {
             for (name, other) in [
                 ("calling", &station as Player),
                 ("raising", &maniac as Player),

@@ -111,3 +111,34 @@ pub fn zone(
         position: None,
     }
 }
+
+/// Puts a play-log verb after a player's name: "You pass", "Old James passes".
+/// `verb` is the base form; only its first word is conjugated ("lay off").
+pub fn act(name: &str, verb: &str) -> String {
+    if name == "You" {
+        return format!("{name} {verb}");
+    }
+    let (first, rest) = verb.split_once(' ').unwrap_or((verb, ""));
+    let ending = if ["s", "sh", "ch", "x"].iter().any(|e| first.ends_with(e)) {
+        "es"
+    } else {
+        "s"
+    };
+    let space = if rest.is_empty() { "" } else { " " };
+    format!("{name} {first}{ending}{space}{rest}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::act;
+
+    #[test]
+    fn verbs_agree_with_the_player() {
+        assert_eq!(act("You", "pass on the upcard"), "You pass on the upcard");
+        assert_eq!(act("Old James", "pass"), "Old James passes");
+        assert_eq!(act("Old James", "lay off 5♠"), "Old James lays off 5♠");
+        assert_eq!(act("You", "bring in 5"), "You bring in 5");
+        assert_eq!(act("Old James", "check"), "Old James checks");
+        assert_eq!(act("Old James", "raise to 40"), "Old James raises to 40");
+    }
+}
