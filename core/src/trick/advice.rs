@@ -341,12 +341,17 @@ impl Game {
             suit_of(h) == suit_of(l) && below(h) & above(l) & !gone == 0
         });
         if legal.len() == 1 {
+            // The declarer plays dummy's cards on dummy's turn.
+            let whose = if self.turn == seat { "your" } else { "dummy's" };
             let why = if self.legal_cards(hand).len() == 1 {
-                "It is your only legal card."
+                format!("It is {whose} only legal card.")
             } else {
-                "Your legal cards are next to each other in rank, once played cards are left out, so they play alike."
+                format!(
+                    "{} legal cards are next to each other in rank, once played cards are left out, so they play alike.",
+                    crate::words::capitalized(whose)
+                )
             };
-            return (legal[0], why.into());
+            return (legal[0], why);
         }
         let base = self.sim();
         let mut rng = StdRng::seed_from_u64(
