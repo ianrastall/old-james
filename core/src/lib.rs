@@ -97,8 +97,8 @@ impl Ruleset {
                 Rules::Trick(rules) => rules.advised(),
                 Rules::Rummy(rules) => rules.advised(),
                 Rules::Partnership(rules) => rules.advised(),
-                Rules::Cribbage(_) => true,
-                _ => false,
+                Rules::Cribbage(_) | Rules::Poker(_) => true,
+                Rules::Blackjack(_) => false,
             },
         }
     }
@@ -220,11 +220,8 @@ impl Game {
                 advised_table(table, game.choices(), can_act, agent, || game.advise())
             }
             Self::Poker(game) => {
-                let mut table = game.table(agent);
-                if can_act {
-                    table.actions = to_wire(game.choices());
-                }
-                table
+                let table = game.table(agent);
+                advised_table(table, game.choices(), can_act, agent, || game.advise())
             }
             Self::Blackjack(game) => {
                 let mut table = game.table();
@@ -586,6 +583,10 @@ mod tests {
                     "cribbage",
                     "pinochle",
                     "bridge",
+                    "holdem",
+                    "omaha",
+                    "five-card-draw",
+                    "seven-card-stud",
                 ]
                 .contains(&file.file_stem().unwrap().to_str().unwrap());
                 assert_eq!(info.hints, !multiplayer || built_in, "{}", file.display());

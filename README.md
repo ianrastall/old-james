@@ -46,8 +46,7 @@ Variant references include [Yukon](https://pysolfc.sourceforge.io/doc/rules/yuko
 [TriPeaks](https://pysolfc.sourceforge.io/doc/rules/threepeaks.html), and
 [Cribbage](https://www.cribbage.org/NewSite/rules/).
 
-Hearts, Spades, Bridge, Euchre, Pinochle, Basic Rummy, Gin Rummy and Cribbage
-have built-in opponents that move without a model. Each seat decides from its
+Every multiplayer game has built-in opponents. Each seat decides from its
 own hand, the cards it passed, the bidding, dummy, any meld shown and the cards
 already played. In Hearts, Spades, Bridge and Pinochle, a seat chooses a card by dealing the
 unseen cards many times in ways that fit what it has seen, playing each legal
@@ -63,15 +62,19 @@ deadwood after the next draw and avoids discarding cards you have taken from
 the discard pile or could lay off. In Cribbage, Old James lays away the two
 cards that leave the best expected hand, counting the crib for or against it,
 and pegs by playing each card out against many possible hands that fit what
-you have played and any Go you have said. On your turn in these games, select
+you have played and any Go you have said. In Poker, Old James deals your
+hidden cards many times. It weights each deal by how well it fits your checks,
+calls and raises on each street. It plays out the rest of the hand to estimate
+its chance of winning, then bets, calls or folds from that chance and the
+price of the call. It bluffs now and then. Over a match it notices how often
+you raise and how often you fold, and adjusts its reads and bluffs to match.
+In Five-Card Draw it replaces the cards that win most often against those
+deals. On your turn in these games, select
 **Hint** or press **Ctrl+H** to see what the built-in player would do. The
 suggested card or action is marked and left for you to play.
 
-The **Settings** dialog accepts a local GGUF model for Poker. The
-installer bundles llama.cpp. Each opponent receives its own visible position,
-the selected rules, public play, and the legal actions for its current turn.
-If inference pauses, use **Resume opponent** to retry. The other games run
-without a model.
+The **Settings** dialog still accepts a local GGUF model, and the installer
+still bundles llama.cpp, but no bundled game uses them.
 
 Each game saves its table locally after every move, including solitaire undo
 history. Select a game to return to its table. Reopening Old James returns to

@@ -5,6 +5,8 @@ use crate::{
 };
 use serde::Deserialize;
 
+mod advice;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
@@ -45,7 +47,7 @@ impl Rules {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Move {
     Fold,
     Match,
@@ -64,6 +66,34 @@ const STUD_STREET: [&str; 5] = [
     "Seventh street",
 ];
 const HAND: u32 = 3;
+
+/// What a seat did, as both players saw it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    BringIn,
+    Check,
+    Call,
+    Raise,
+    Draw(u8),
+}
+
+/// How a seat has bet over the match, for the built-in player's reads.
+#[derive(Clone, Copy, Debug, Default)]
+struct Habits {
+    /// Betting decisions where a raise was possible, and raises made.
+    chances: u32,
+    raises: u32,
+    /// Decisions facing a bet, and folds.
+    faced: u32,
+    folds: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Logged {
+    seat: usize,
+    street: usize,
+    act: Act,
+}
 
 impl Variant {
     fn initial_cards(self) -> usize {
@@ -104,6 +134,11 @@ pub struct Game {
     reveal: bool,
     result: String,
     events: Vec<String>,
+    /// Actions this hand, for the built-in player.
+    log: Vec<Logged>,
+    /// Cards each seat replaced in the draw; only that seat knows them.
+    discarded: [Vec<Card>; 2],
+    habits: [Habits; 2],
 }
 
 impl Game {
@@ -129,6 +164,9 @@ impl Game {
             reveal: false,
             result: String::new(),
             events: vec![],
+            log: vec![],
+            discarded: Default::default(),
+            habits: Default::default(),
         };
         game.deal();
         game
@@ -153,6 +191,8 @@ impl Game {
         }
         self.board.clear();
         self.events.clear();
+        self.log.clear();
+        self.discarded = Default::default();
         self.pot = 0;
         self.stake = [0; 2];
         self.pending = [true; 2];
@@ -302,12 +342,43 @@ impl Game {
     pub fn apply(&mut self, action: Move) {
         let seat = self.turn;
         let other = 1 - seat;
+        if !self.settled && !self.drawing {
+            let can_raise = self.raise_to().is_some();
+            let facing = self.stake[other] > self.stake[seat];
+            let habits = &mut self.habits[seat];
+            if can_raise {
+                habits.chances += 1;
+                habits.raises += u32::from(action == Move::Raise);
+            }
+            if facing {
+                habits.faced += 1;
+                habits.folds += u32::from(action == Move::Fold);
+            }
+        }
+        if !self.settled {
+            let act = match action {
+                Move::Draw(mask) => Some(Act::Draw(mask)),
+                Move::Raise => Some(Act::Raise),
+                Move::Match if self.must_bring_in() => Some(Act::BringIn),
+                Move::Match if self.stake[other] > self.stake[seat] => Some(Act::Call),
+                Move::Match => Some(Act::Check),
+                Move::Fold | Move::Next => None,
+            };
+            if let Some(act) = act {
+                self.log.push(Logged {
+                    seat,
+                    street: self.street,
+                    act,
+                });
+            }
+        }
         match action {
             Move::Next => self.deal(),
             Move::Draw(mask) => {
                 let mut count = 0;
                 for (i, card) in self.hands[seat].iter_mut().enumerate() {
                     if mask & (1 << i) != 0 {
+                        self.discarded[seat].push(*card);
                         *card = self.stock.pop().unwrap();
                         count += 1;
                     }

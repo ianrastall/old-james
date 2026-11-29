@@ -13,7 +13,7 @@
             <TextBox x:Name="ModelPath" Header="Local GGUF model" TextWrapping="NoWrap" />
             <Button Grid.Column="1" Content="Browse" Click="Browse_Click" VerticalAlignment="Bottom" />
         </Grid>
-        <TextBlock Text="Poker uses this model for the other seats. The other games have built-in opponents and need no model."
+        <TextBlock Text="Every game has built-in opponents, so no game uses this model."
                    Style="{StaticResource JupiterCaptionTextStyle}" TextWrapping="Wrap" />
         <StackPanel Spacing="12">
             <TextBlock Text="Appearance" Style="{StaticResource JupiterSectionHeadingTextStyle}" />
