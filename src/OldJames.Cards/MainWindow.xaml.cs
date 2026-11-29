@@ -167,7 +167,9 @@ public sealed partial class MainWindow : Window
             _hint = null;
             _drawCards.Clear();
             MoveNote.IsOpen = false;
-            _game = game with { Info = reply.Game };
+            // A restored table keeps the rules it was dealt under, so its rule sections come from
+            // the saved ruleset; the summary text is taken from the current file.
+            _game = game with { Info = new GameInfo(reply.Game) { Rules = game.Info.Rules } };
             _solitaireDeal = reply.Game.Multiplayer ? null : opening;
             _table = reply.Table;
             _canSave = restoreError is null;
