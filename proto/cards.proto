@@ -80,6 +80,8 @@ message Table {
   uint32 hint_action = 10;
   // The built-in opponent's choice for the seat to act; 0 when the game has none.
   uint32 agent_action = 11;
+  // Why the hint was chosen; empty when there is nothing to say.
+  string hint_reason = 12;
 }
 message Zone {
   uint32 id = 1;

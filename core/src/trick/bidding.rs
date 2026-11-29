@@ -12,7 +12,9 @@
 //! these pictures too when it deals the unseen cards.
 
 use super::{Game, Move};
+use crate::Advice;
 use crate::card::Card;
+use crate::words::{list, number};
 
 const NT: usize = 4;
 const CLUBS: usize = 0;
@@ -828,9 +830,70 @@ fn describe(
     Some(Move::Bid(cheapest(NT)))
 }
 
+/// Why the hint makes this call: the hand, then what the call tells partner.
+fn reason(cards: &[Card], seat: usize, calls: &[(usize, Move)], call: Move) -> String {
+    const NAMES: [&str; 4] = ["clubs", "diamonds", "hearts", "spades"];
+    let hand = Hand::new(cards.iter().copied());
+    let lengths: Vec<String> = (0..4)
+        .rev()
+        .map(|s| format!("{} {}", number(usize::from(hand.len[s])), NAMES[s]))
+        .collect();
+    let held = format!(
+        "You have {} high-card points, with {}.",
+        hand.hcp,
+        list(&lengths)
+    );
+    let before = pictures(calls)[seat];
+    let mut after = pictures(calls);
+    read(calls, seat, call, &mut after);
+    let after = after[seat];
+    let mut shows = Vec::new();
+    if after.hcp != before.hcp {
+        shows.push(match after.hcp {
+            (lo, 37) => format!("at least {lo} high-card points"),
+            (0, hi) => format!("at most {hi} high-card points"),
+            (lo, hi) if lo == hi => format!("exactly {lo} high-card points"),
+            (lo, hi) => format!("{lo} to {hi} high-card points"),
+        });
+    }
+    let balanced =
+        (0..4).all(|s| after.len[s] == (2, 5)) && (0..4).any(|s| before.len[s] != (2, 5));
+    if balanced {
+        shows.push("a balanced hand".into());
+    }
+    for s in (0..4).rev() {
+        if after.len[s] == before.len[s] || balanced {
+            continue;
+        }
+        let words = |n: u8| number(usize::from(n));
+        shows.push(match after.len[s] {
+            (lo, 13) => format!("at least {} {}", words(lo), NAMES[s]),
+            (0, hi) => format!("at most {} {}", words(hi), NAMES[s]),
+            (lo, hi) if lo == hi => format!("exactly {} {}", words(lo), NAMES[s]),
+            (lo, hi) => format!("{} to {} {}", words(lo), words(hi), NAMES[s]),
+        });
+    }
+    let name = match call {
+        Move::Bid(v) => super::bid_label(v),
+        Move::Double => "Double".into(),
+        Move::Redouble => "Redouble".into(),
+        _ => "Pass".into(),
+    };
+    if shows.is_empty() {
+        format!("{held} No other call fits your hand and the auction so far better.")
+    } else {
+        format!(
+            "{held} {name} tells your partner you hold {}.",
+            list(&shows)
+        )
+    }
+}
+
 impl Game {
-    pub(super) fn bridge_bid(&self) -> Move {
-        choose(&self.hands[self.turn], self.turn, &self.calls)
+    pub(super) fn bridge_bid(&self) -> Advice<Move> {
+        let (hand, seat) = (&self.hands[self.turn], self.turn);
+        let call = choose(hand, seat, &self.calls);
+        Advice::new(call, reason(hand, seat, &self.calls, call))
     }
 }
 

@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private Start? _solitaireDeal;
     private Card? _selected;
     private CardAction? _hint;
+    private string _hintReason = string.Empty;
     private CancellationTokenSource? _turn;
     private bool _loadingGames;
     private bool _canSave;
@@ -277,6 +278,7 @@ public sealed partial class MainWindow : Window
         var action = table.Actions.First(a => a.Id == table.HintAction);
         _selected = null;
         _hint = action;
+        _hintReason = table.HintReason;
         Render();
         ActionScroll.ChangeView(null, 0, null, disableAnimation: true);
         // Bidding choices such as Pass are buttons in the action list, not cards.
@@ -408,7 +410,9 @@ public sealed partial class MainWindow : Window
         HintButton.Visibility = _game.Info.Hints ? Visibility.Visible : Visibility.Collapsed;
         HintButton.IsEnabled = HintMenu.IsEnabled = table.HintAction != 0;
         HintText.Visibility = _hint is null ? Visibility.Collapsed : Visibility.Visible;
-        HintText.Text = _hint is null ? string.Empty : $"Hint: {_hint.Label}";
+        HintText.Text = _hint is null
+            ? string.Empty
+            : string.IsNullOrEmpty(_hintReason) ? $"Hint: {_hint.Label}" : $"Hint: {_hint.Label}{Environment.NewLine}{_hintReason}";
         Status.Text = table.Status;
         PlayLog.Text = string.Join(Environment.NewLine, table.Events);
         LogScroll.ChangeView(null, double.MaxValue, null, disableAnimation: true);

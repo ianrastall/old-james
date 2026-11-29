@@ -8,6 +8,7 @@
 //! hands many times, make the exchange, count the meld and play each deal out.
 
 use super::{Game, Move, Phase};
+use crate::Advice;
 use crate::card::{Card, Suit};
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
@@ -328,7 +329,7 @@ impl Sim {
 }
 
 impl Game {
-    pub(super) fn advise_pinochle(&self) -> Option<Move> {
+    pub(super) fn advise_pinochle(&self) -> Option<Advice<Move>> {
         let seat = self.turn;
         let hand = &self.hands[seat];
         let mut rng = StdRng::seed_from_u64(
@@ -354,7 +355,14 @@ impl Game {
                         value(a).cmp(&value(b)).then(b.cmp(&a))
                     })
                     .unwrap();
-                Move::Trump(Suit::ALL[suit])
+                let made = outlook[suit].iter().filter(|&&e| e >= bid).count();
+                Advice::new(
+                    Move::Trump(Suit::ALL[suit]),
+                    format!(
+                        "With {} as trump, your side made the bid of {bid} in {made} of {BID_SAMPLES} sample deals played out to the end, the best result of any suit.",
+                        Suit::ALL[suit].name()
+                    ),
+                )
             }
             Phase::Send | Phase::Return => {
                 let trump = self.trump? as usize;
@@ -380,29 +388,58 @@ impl Game {
                 if !consistent {
                     chosen = set(&counts(hand));
                 }
-                Move::Card(pick(&chosen, hand).id)
+                let why = if self.phase == Phase::Send {
+                    "Your partner made the bid, so pass the cards that help most in play: trumps first, then aces, keeping cards that count toward your own meld."
+                } else {
+                    "Return the cards that add least to your meld and to your play."
+                };
+                Advice::new(Move::Card(pick(&chosen, hand).id), why)
             }
-            Phase::Play => Move::Card(self.search(seat, &mut rng)),
+            Phase::Play => {
+                let (card, why) = self.search(seat, &mut rng);
+                Advice::new(Move::Card(card), why)
+            }
             _ => return None,
         })
     }
 
-    fn bid_choice(&self, seat: usize, rng: &mut StdRng) -> Move {
+    fn bid_choice(&self, seat: usize, rng: &mut StdRng) -> Advice<Move> {
         let partner = (seat + 2) % 4;
         // A partner already holding the contract is left to play it.
         if self.maker == Some(partner) {
-            return Move::Pass;
+            return Advice::new(
+                Move::Pass,
+                "Your partner holds the bid, so leave the contract to them.",
+            );
         }
         let minimum = 25.max(self.bid + 1);
         let outlook = self.outlook(seat, rng);
-        let expected = outlook
+        let (suit, expected) = outlook
             .iter()
             .map(|earned| earned.iter().sum::<i32>() as f64 / earned.len() as f64)
-            .fold(f64::MIN, f64::max);
+            .enumerate()
+            .fold((0, f64::MIN), |best, (suit, value)| {
+                if value > best.1 { (suit, value) } else { best }
+            });
+        let estimate = format!(
+            "Played out over {BID_SAMPLES} sample deals with {} as trump, your side would take about {expected:.0} points, counting meld.",
+            Suit::ALL[suit].name()
+        );
         if f64::from(minimum) <= expected - MARGIN && minimum <= 60 {
-            Move::Bid(minimum)
+            Advice::new(
+                Move::Bid(minimum),
+                format!("{estimate} That is enough to bid {minimum}."),
+            )
+        } else if minimum > 60 {
+            Advice::new(
+                Move::Pass,
+                format!("{estimate} The built-in player does not bid above 60."),
+            )
         } else {
-            Move::Pass
+            Advice::new(
+                Move::Pass,
+                format!("{estimate} That is not enough to bid {minimum}."),
+            )
         }
     }
 
@@ -607,15 +644,24 @@ impl Game {
         }
     }
 
-    fn search(&self, seat: usize, rng: &mut StdRng) -> u32 {
+    fn search(&self, seat: usize, rng: &mut StdRng) -> (u32, String) {
         let hand = &self.hands[seat];
         let legal: Vec<Card> = self.legal(hand);
         let mut kinds: Vec<usize> = legal.iter().map(|c| kind(*c)).collect();
         kinds.sort_unstable();
         kinds.dedup();
         let card_of = |k: usize| legal.iter().find(|c| kind(**c) == k).unwrap().id;
+        let name_of = |k: usize| legal.iter().find(|c| kind(**c) == k).unwrap().name();
         if kinds.len() == 1 {
-            return card_of(kinds[0]);
+            let why = if legal.len() == 1 {
+                "It is your only legal card.".to_string()
+            } else {
+                format!(
+                    "Both of your legal cards are the {}, so it makes no difference which you play.",
+                    name_of(kinds[0])
+                )
+            };
+            return (card_of(kinds[0]), why);
         }
         let maker = self.maker.unwrap() % 2;
         let side = seat % 2;
@@ -633,10 +679,32 @@ impl Game {
             }
         }
         // Ties go to the lower card.
-        let best = (0..kinds.len())
-            .max_by_key(|&i| (totals[i], std::cmp::Reverse(level(kinds[i]))))
+        let rank = |i: usize| (totals[i], std::cmp::Reverse(level(kinds[i])));
+        let best = (0..kinds.len()).max_by_key(|&i| rank(i)).unwrap();
+        let next = (0..kinds.len())
+            .filter(|&i| i != best)
+            .max_by_key(|&i| rank(i))
             .unwrap();
-        card_of(kinds[best])
+        let margin = (totals[best] - totals[next]) as f64 / SAMPLES as f64;
+        let compared = if totals[best] == totals[next] {
+            format!(
+                "it does as well as the {} and keeps the higher card",
+                name_of(kinds[next])
+            )
+        } else if margin < 0.5 {
+            format!("it does slightly better than the {}", name_of(kinds[next]))
+        } else {
+            format!(
+                "your side comes out about {margin:.0} points better than with the {}, the next best card",
+                name_of(kinds[next])
+            )
+        };
+        (
+            card_of(kinds[best]),
+            format!(
+                "Each different card was played out to the end of the deal against {SAMPLES} guesses at the hidden hands; {compared}."
+            ),
+        )
     }
 
     #[cfg(test)]

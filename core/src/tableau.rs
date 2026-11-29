@@ -194,6 +194,40 @@ impl Game {
         }
     }
 
+    /// Why the hint chose this move over the others available.
+    pub fn hint_reason(&self, action: Move) -> String {
+        match (self.mode, action) {
+            (_, Move::Pair(from, to)) if from != WASTE && to != WASTE => {
+                "Both cards come off the pyramid, so pairs within the pyramid come first.".into()
+            }
+            (_, Move::Pair(..)) => {
+                "It clears a pyramid card using the waste card. No pair within the pyramid is available."
+                    .into()
+            }
+            (_, Move::Remove(from)) if from != WASTE => {
+                "A king comes off on its own and clears a place in the pyramid.".into()
+            }
+            (_, Move::Remove(_)) => {
+                "A king comes off on its own. No pyramid card can be cleared.".into()
+            }
+            (_, Move::ToWaste(_)) => {
+                "It clears a card from the peaks. Playing from the table before drawing saves stock cards for later."
+                    .into()
+            }
+            (Mode::Pyramid, Move::Draw) => {
+                "No pyramid card can be paired or removed, so turn the next stock card.".into()
+            }
+            (Mode::Tripeaks, Move::Draw) => {
+                "No face-up card on the table is one rank above or below the waste card, so turn the next stock card."
+                    .into()
+            }
+            (_, Move::Recycle) => {
+                "No pyramid card can be paired or removed and the stock is empty, so turn the waste over to go through it again."
+                    .into()
+            }
+        }
+    }
+
     fn take(&mut self, id: u32) -> Card {
         if id == WASTE {
             self.waste.pop().expect("selected waste card")

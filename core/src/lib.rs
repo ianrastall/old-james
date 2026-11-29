@@ -166,6 +166,22 @@ fn because(rule: &'static str, text: impl Into<String>) -> Option<Explanation> {
     })
 }
 
+/// A suggested move and why it was chosen. The built-in players use the same
+/// advice and ignore the reason.
+struct Advice<T> {
+    op: T,
+    why: String,
+}
+
+impl<T> Advice<T> {
+    fn new(op: T, why: impl Into<String>) -> Self {
+        Self {
+            op,
+            why: why.into(),
+        }
+    }
+}
+
 /// A section of a rules page written from a game's rules.
 struct Section {
     heading: &'static str,
@@ -232,13 +248,17 @@ impl Game {
             choices: Vec<Choice<T>>,
             can_undo: bool,
             priority: impl Fn(&T) -> u8,
+            reason: impl Fn(&T) -> String,
         ) -> wire::Table {
             table.can_undo = can_undo;
-            table.hint_action = choices
+            if let Some((index, choice)) = choices
                 .iter()
                 .enumerate()
                 .min_by_key(|(_, choice)| priority(&choice.op))
-                .map_or(0, |(index, _)| index as u32 + 1);
+            {
+                table.hint_action = index as u32 + 1;
+                table.hint_reason = reason(&choice.op);
+            }
             table.actions = to_wire(choices);
             if !table.finished && table.actions.is_empty() {
                 table.status.push_str(" · No legal moves");
@@ -251,45 +271,52 @@ impl Game {
             choices: Vec<Choice<T>>,
             can_act: bool,
             agent: bool,
-            advise: impl FnOnce() -> Option<T>,
+            advise: impl FnOnce() -> Option<Advice<T>>,
         ) -> wire::Table {
             if !can_act {
                 return table;
             }
-            let advised = advise()
-                .and_then(|advice| choices.iter().position(|c| c.op == advice))
+            let advice = advise();
+            let advised = advice
+                .as_ref()
+                .and_then(|advice| choices.iter().position(|c| c.op == advice.op))
                 .map_or(0, |index| index as u32 + 1);
             if agent {
                 table.agent_action = advised;
-            } else {
+            } else if advised > 0 {
                 table.hint_action = advised;
+                table.hint_reason = advice.map(|a| a.why).unwrap_or_default();
             }
             table.actions = to_wire(choices);
             table
         }
         let can_act = self.actor_is_agent() == agent;
         let mut table = match self {
-            Self::Solitaire(game, undo) => {
-                solitaire_table(game.table(), game.choices(), !undo.is_empty(), |action| {
-                    game.hint_priority(*action)
-                })
-            }
-            Self::Tableau(game, undo) => {
-                solitaire_table(game.table(), game.choices(), !undo.is_empty(), |action| {
-                    tableau::Game::hint_priority(*action)
-                })
-            }
+            Self::Solitaire(game, undo) => solitaire_table(
+                game.table(),
+                game.choices(),
+                !undo.is_empty(),
+                |action| game.hint_priority(*action),
+                |action| game.hint_reason(*action),
+            ),
+            Self::Tableau(game, undo) => solitaire_table(
+                game.table(),
+                game.choices(),
+                !undo.is_empty(),
+                |action| tableau::Game::hint_priority(*action),
+                |action| game.hint_reason(*action),
+            ),
             Self::Cribbage(game) => {
                 let table = game.table(agent);
-                advised_table(table, game.choices(), can_act, agent, || game.advise())
+                advised_table(table, game.choices(), can_act, agent, || game.advice())
             }
             Self::Trick(game) => {
                 let table = game.table(agent);
-                advised_table(table, game.choices(), can_act, agent, || game.advise())
+                advised_table(table, game.choices(), can_act, agent, || game.advice())
             }
             Self::Poker(game) => {
                 let table = game.table(agent);
-                advised_table(table, game.choices(), can_act, agent, || game.advise())
+                advised_table(table, game.choices(), can_act, agent, || game.advice())
             }
             Self::Blackjack(game) => {
                 let mut table = game.table();
@@ -300,11 +327,11 @@ impl Game {
             }
             Self::Rummy(game) => {
                 let table = game.table(agent);
-                advised_table(table, game.choices(), can_act, agent, || game.advise())
+                advised_table(table, game.choices(), can_act, agent, || game.advice())
             }
             Self::Partnership(game) => {
                 let table = game.table(agent);
-                advised_table(table, game.choices(), can_act, agent, || game.advise())
+                advised_table(table, game.choices(), can_act, agent, || game.advice())
             }
         };
         table.revision = revision;
@@ -769,6 +796,23 @@ mod tests {
                                     || source.cards.iter().any(|c| !c.hidden && c.id == hint.card)
                             );
                         }
+                        let reason = &table.hint_reason;
+                        assert!(
+                            reason.ends_with('.') && !reason.contains("  "),
+                            "{}: {} has the reason {reason:?}",
+                            file.display(),
+                            hint.label
+                        );
+                        if std::env::var_os("PRINT_HINTS").is_some() && seed < 2 {
+                            eprintln!(
+                                "{} | {} | {reason}",
+                                file.file_stem().unwrap().display(),
+                                hint.label
+                            );
+                        }
+                    }
+                    if table.hint_action == 0 {
+                        assert!(table.hint_reason.is_empty());
                     }
                     if table.actions.is_empty() {
                         break;

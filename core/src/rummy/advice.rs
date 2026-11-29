@@ -6,7 +6,8 @@
 //! card is added in turn, the best discard is made, and the results are
 //! averaged. Discards that the other player has shown interest in are avoided.
 
-use super::{Game, Mode, Move, Phase, best, fits, select, sort, value};
+use super::{Game, Mode, Move, Phase, best, cards_text, fits, select, sort, value};
+use crate::Advice;
 use crate::card::Card;
 
 /// Expected-deadwood gain needed before taking the discard reveals a want.
@@ -25,7 +26,14 @@ fn with(cards: &[Card], card: Card) -> Vec<Card> {
 
 impl Game {
     /// The move the built-in player would make for the seat to act.
+    #[cfg(test)]
     pub fn advise(&self) -> Option<Move> {
+        self.advice().map(|advice| advice.op)
+    }
+
+    /// The built-in choice for the seat to act, with the reason written for
+    /// the person.
+    pub fn advice(&self) -> Option<Advice<Move>> {
         let choices: Vec<Move> = self.choices().into_iter().map(|c| c.op).collect();
         match self.phase {
             Phase::Between | Phase::Finished => None,
@@ -126,14 +134,19 @@ impl Game {
         risk.clamp(0.0, 8.0)
     }
 
-    fn draw_choice(&self, choices: &[Move]) -> Move {
+    fn draw_choice(&self, choices: &[Move]) -> Advice<Move> {
         let skip = if self.phase == Phase::Offer {
             Move::Pass
         } else {
             Move::Draw
         };
         let (Some(&top), true) = (self.discard.last(), choices.contains(&Move::Take)) else {
-            return skip;
+            let why = if self.discard.is_empty() {
+                "The discard pile is empty."
+            } else {
+                "After both players pass on the upcard, the first draw comes from the stock."
+            };
+            return Advice::new(skip, why);
         };
         let hand = &self.hands[self.turn];
         let melds = self.table_melds();
@@ -154,14 +167,25 @@ impl Game {
                 .sum::<f64>()
                 / unseen.len() as f64
         };
+        let compare = format!(
+            "Taking the {} leaves {take} points of deadwood after your discard; a card from the stock leaves about {draw:.1} on average.",
+            top.name()
+        );
         if f64::from(take) + TAKE_MARGIN < draw {
-            Move::Take
+            Advice::new(Move::Take, compare)
+        } else if f64::from(take) < draw {
+            Advice::new(
+                skip,
+                format!(
+                    "{compare} That gain is too small to be worth showing Old James a card you collect."
+                ),
+            )
         } else {
-            skip
+            Advice::new(skip, compare)
         }
     }
 
-    fn play_choice(&self, choices: &[Move]) -> Option<Move> {
+    fn play_choice(&self, choices: &[Move]) -> Option<Advice<Move>> {
         let hand = &self.hands[self.turn];
         let card = |id: u32| *hand.iter().find(|c| c.id == id).unwrap();
         // Gin: knock or go gin whenever the rules allow, with the lowest deadwood.
@@ -178,7 +202,20 @@ impl Game {
                 )
             });
         if let Some(id) = knock {
-            return Some(Move::Knock(id));
+            let left = self.deadwood(&without(hand, card(id)));
+            let why = if left == 0 {
+                format!(
+                    "Discarding the {} leaves no deadwood, so you can go gin.",
+                    card(id).name()
+                )
+            } else {
+                format!(
+                    "Discarding the {} leaves {left} points of deadwood, within the knock limit of {}. Knocking now, with the least deadwood you can, ends the deal before Old James improves.",
+                    card(id).name(),
+                    self.rules.knock_limit
+                )
+            };
+            return Some(Advice::new(Move::Knock(id), why));
         }
         // Rummy: put down melds from the best arrangement, then lay off.
         let arranged = best(hand, &[]).1;
@@ -195,30 +232,69 @@ impl Game {
             .or(melds.first())
         {
             debug_assert!(select(hand, mask).len() >= 3);
-            return Some(Move::Meld(mask));
+            return Some(Advice::new(
+                Move::Meld(mask),
+                format!(
+                    "Melding {} takes those cards out of your hand, so they no longer count against you if Old James goes out.",
+                    cards_text(&select(hand, mask))
+                ),
+            ));
         }
-        if let Some(layoff) = choices.iter().find(|m| matches!(m, Move::Layoff(..))) {
-            return Some(*layoff);
+        if let Some(&layoff) = choices.iter().find(|m| matches!(m, Move::Layoff(..))) {
+            let Move::Layoff(id, group) = layoff else {
+                unreachable!()
+            };
+            return Some(Advice::new(
+                layoff,
+                format!(
+                    "Laying the {} off on {} takes it out of your hand, so it no longer counts against you if Old James goes out.",
+                    card(id).name(),
+                    cards_text(&self.groups[group].1)
+                ),
+            ));
         }
         let table = self.table_melds();
         let unseen = self.unseen(self.turn);
-        let scored = choices.iter().filter_map(|m| match m {
-            Move::Discard(id) => {
-                let c = card(*id);
-                let rest = without(hand, c);
-                Some((self.outlook(&rest, &unseen, &table) + self.danger(c), c))
-            }
-            _ => None,
-        });
-        // Ties shed the higher card.
-        scored
-            .min_by(|(a, x), (b, y)| {
-                a.total_cmp(b)
-                    .then(value(*y).cmp(&value(*x)))
-                    .then(x.id.cmp(&y.id))
+        let scored: Vec<(f64, f64, Card)> = choices
+            .iter()
+            .filter_map(|m| match m {
+                Move::Discard(id) => {
+                    let c = card(*id);
+                    let rest = without(hand, c);
+                    Some((self.outlook(&rest, &unseen, &table), self.danger(c), c))
+                }
+                _ => None,
             })
-            .map(|(_, c)| Move::Discard(c.id))
-            .or(choices.first().copied())
+            .collect();
+        // Ties shed the higher card.
+        let order = |(a, x): (f64, Card), (b, y): (f64, Card)| {
+            a.total_cmp(&b)
+                .then(value(y).cmp(&value(x)))
+                .then(x.id.cmp(&y.id))
+        };
+        let Some(&(outlook, _, chosen)) = scored
+            .iter()
+            .min_by(|(a, d, x), (b, e, y)| order((a + d, *x), (b + e, *y)))
+        else {
+            return choices.first().map(|&op| Advice::new(op, ""));
+        };
+        let mut why = format!(
+            "Discarding the {} leaves the hand with the least deadwood expected after your next draw: about {outlook:.1} points.",
+            chosen.name()
+        );
+        if let Some(&(_, danger, plain)) = scored
+            .iter()
+            .min_by(|(a, _, x), (b, _, y)| order((*a, *x), (*b, *y)))
+            && plain != chosen
+            && danger > 0.0
+        {
+            why = format!(
+                "Discarding the {} leaves about {outlook:.1} points of deadwood expected after your next draw. The {} would leave a little less, but Old James has taken or kept cards close to it.",
+                chosen.name(),
+                plain.name()
+            );
+        }
+        Some(Advice::new(Move::Discard(chosen.id), why))
     }
 }
 

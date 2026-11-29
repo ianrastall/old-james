@@ -2,7 +2,9 @@
 //! its own hand, the upcard, the bidding, and the cards played this deal.
 
 use super::{Game, Mode, Move, Phase};
+use crate::Advice;
 use crate::card::{Card, Suit};
+use crate::words::{list, number};
 
 const RANKS: [u8; 6] = [9, 10, 11, 12, 13, 1];
 /// Hand value needed to make trump. In 2,000-game self-play matches, 5.5 beat
@@ -81,6 +83,42 @@ fn hand_value(hand: &[Card], trump: Suit) -> f32 {
     value
 }
 
+/// "three trumps, including the right bower, and one side ace".
+fn describe(hand: &[Card], trump: Suit) -> String {
+    let trumps = hand.iter().filter(|c| is_trump(**c, trump)).count();
+    let mut parts = vec![match trumps {
+        0 => "no trumps".to_string(),
+        1 => "one trump".to_string(),
+        n => format!("{} trumps", number(n)),
+    }];
+    let bowers: Vec<String> = [(16, "the right bower"), (15, "the left bower")]
+        .into_iter()
+        .filter(|(p, _)| {
+            hand.iter()
+                .any(|c| is_trump(*c, trump) && power(*c, trump) == *p)
+        })
+        .map(|(_, name)| name.to_string())
+        .collect();
+    if bowers.len() == trumps && trumps == 2 {
+        parts[0] = "two trumps, both bowers".into();
+    } else if bowers.len() == trumps && trumps == 1 {
+        parts[0] = format!("one trump, {}", bowers[0]);
+    } else if !bowers.is_empty() {
+        parts[0] = format!("{}, including {}", parts[0], list(&bowers));
+    }
+    let aces = hand
+        .iter()
+        .filter(|c| !is_trump(**c, trump) && c.rank == 1)
+        .count();
+    if aces > 0 {
+        parts.push(match aces {
+            1 => "one side ace".to_string(),
+            n => format!("{} side aces", number(n)),
+        });
+    }
+    list(&parts)
+}
+
 /// The dealer's discard after picking up the upcard. The upcard itself must be kept.
 fn discard(hand: &[Card], upcard: Card, trump: Suit) -> Card {
     hand.iter()
@@ -123,40 +161,127 @@ fn goes_alone(hand: &[Card], trump: Suit) -> bool {
 
 impl Game {
     /// The built-in choice for the seat to act, or `None` where this game has none.
+    #[cfg(test)]
     pub fn advise(&self) -> Option<Move> {
+        self.advice().map(|advice| advice.op)
+    }
+
+    /// The built-in choice for the seat to act, with the reason written for
+    /// the person, or `None` where this game has none.
+    pub fn advice(&self) -> Option<Advice<Move>> {
         if self.rules.mode == Mode::Pinochle {
             return self.advise_pinochle();
         }
         let seat = self.turn;
         let hand = &self.hands[seat];
         let upcard = self.upcard?;
+        let scale = |value: f32| {
+            format!(
+                "That rates {value:.1} on the built-in scale of trumps, aces and voids, where {MAKE} is enough to make trump."
+            )
+        };
         Some(match self.phase {
             Phase::Order => {
                 let trump = upcard.suit;
-                let value = if seat == self.dealer {
-                    value_after_pickup(hand, upcard)
+                let (value, hold) = if seat == self.dealer {
+                    let mut six = hand.clone();
+                    six.push(upcard);
+                    let out = discard(&six, upcard, trump);
+                    six.retain(|c| c.id != out.id);
+                    (
+                        value_after_pickup(hand, upcard),
+                        format!(
+                            "Picking up the {} and discarding the {}, you would hold {}.",
+                            upcard.name(),
+                            out.name(),
+                            describe(&six, trump)
+                        ),
+                    )
                 } else {
                     // The upcard joins the dealer's hand: a gain for the dealer's partner.
                     let up = hand_value(&[upcard], trump) * 0.5;
                     let partner = (seat + 2) % 4 == self.dealer;
-                    hand_value(hand, trump) + if partner { up } else { -up }
+                    let whose = if partner {
+                        "your partner, which helps your side"
+                    } else {
+                        "an opponent, which counts against you"
+                    };
+                    (
+                        hand_value(hand, trump) + if partner { up } else { -up },
+                        format!(
+                            "With {} as trump you hold {}. The {} would go to the dealer, {whose}.",
+                            trump.name(),
+                            describe(hand, trump),
+                            upcard.name()
+                        ),
+                    )
                 };
-                if value >= MAKE {
+                let op = if value >= MAKE {
                     Move::Trump(trump)
                 } else {
                     Move::Pass
-                }
+                };
+                Advice::new(op, format!("{hold} {}", scale(value)))
             }
-            Phase::Call => Suit::ALL
-                .into_iter()
-                .filter(|s| *s != upcard.suit)
-                .map(|s| (s, hand_value(hand, s)))
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .filter(|(_, value)| *value >= MAKE)
-                .map_or(Move::Pass, |(suit, _)| Move::Trump(suit)),
-            Phase::Discard => Move::Card(discard(hand, upcard, self.trump?).id),
-            Phase::Alone => Move::Alone(goes_alone(hand, self.trump?)),
-            Phase::Play => Move::Card(self.choose_card(seat)),
+            Phase::Call => {
+                let (suit, value) = Suit::ALL
+                    .into_iter()
+                    .filter(|s| *s != upcard.suit)
+                    .map(|s| (s, hand_value(hand, s)))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap();
+                let op = if value >= MAKE {
+                    Move::Trump(suit)
+                } else {
+                    Move::Pass
+                };
+                Advice::new(
+                    op,
+                    format!(
+                        "Your best choice of trump is {}, where you hold {}. {}",
+                        suit.name(),
+                        describe(hand, suit),
+                        scale(value)
+                    ),
+                )
+            }
+            Phase::Discard => {
+                let trump = self.trump?;
+                let card = discard(hand, upcard, trump);
+                let suit = suit_of(card, trump);
+                let in_suit = hand.iter().filter(|c| suit_of(**c, trump) == suit).count();
+                let why = if suit == trump || card.rank == 1 {
+                    "Every other card is trump or an ace, and this is the weakest.".to_string()
+                } else if in_suit == 1 {
+                    format!(
+                        "It is your only {}, so discarding it leaves you free to trump when {} are led.",
+                        crate::words::one(suit).trim_start_matches("a "),
+                        suit.name()
+                    )
+                } else {
+                    "Trumps and aces are kept, and no discard would leave you without a suit, so discard the lowest card."
+                        .to_string()
+                };
+                Advice::new(Move::Card(card.id), why)
+            }
+            Phase::Alone => {
+                let trump = self.trump?;
+                let alone = goes_alone(hand, trump);
+                let why = if alone {
+                    format!(
+                        "You hold {}, enough to take every trick without your partner, which scores more.",
+                        describe(hand, trump)
+                    )
+                } else {
+                    "Going alone needs a sure sweep: the top three trumps with only aces beside them, or five trumps headed by both bowers."
+                        .to_string()
+                };
+                Advice::new(Move::Alone(alone), why)
+            }
+            Phase::Play => {
+                let (card, why) = self.choose_card(seat);
+                Advice::new(Move::Card(card), why)
+            }
             _ => return None,
         })
     }
@@ -191,12 +316,12 @@ impl Game {
         voids
     }
 
-    fn choose_card(&self, seat: usize) -> u32 {
+    fn choose_card(&self, seat: usize) -> (u32, String) {
         let trump = self.trump.unwrap();
         let hand = &self.hands[seat];
         let legal = self.legal(hand);
         if legal.len() == 1 {
-            return legal[0].id;
+            return (legal[0].id, "It is your only legal card.".into());
         }
         let unseen = self.unseen(seat, trump);
         let unseen_trumps = unseen.iter().filter(|c| is_trump(**c, trump)).count();
@@ -208,7 +333,8 @@ impl Game {
                 .unwrap()
         };
         let Some((_, first)) = self.trick.first() else {
-            return self.lead(seat, &legal, &unseen, unseen_trumps).id;
+            let (card, why) = self.lead(seat, &legal, &unseen, unseen_trumps);
+            return (card.id, why.into());
         };
         let lead = suit_of(*first, trump);
         let key = |c: Card| strength(c, lead, trump);
@@ -264,24 +390,65 @@ impl Game {
             .filter(|c| holds(*c))
             .min_by_key(|c| key(*c));
 
+        let low = lowest(&legal).id;
         if winner_seat % 2 == seat % 2 {
             // Partner is winning: stay out of the way unless their card is at risk
             // and this seat can make the trick certain.
             if holds(winner_card) {
-                return lowest(&legal).id;
+                return (
+                    low,
+                    format!(
+                        "Your partner's {} will win the trick, so play your lowest card.",
+                        winner_card.name()
+                    ),
+                );
             }
-            return lowest_holding.unwrap_or_else(|| lowest(&legal)).id;
+            return match lowest_holding {
+                Some(card) => (
+                    card.id,
+                    format!(
+                        "Your partner's {} could still be beaten. This is your cheapest card sure to win the trick.",
+                        winner_card.name()
+                    ),
+                ),
+                None => (
+                    low,
+                    "Your partner is winning the trick and you have no card sure to hold it, so play your lowest card."
+                        .into(),
+                ),
+            };
         }
         if let Some(card) = lowest_holding {
-            return card.id;
+            return (
+                card.id,
+                "It is your cheapest card sure to win the trick.".into(),
+            );
         }
         if let Some(card) = winners.iter().copied().min_by_key(|c| key(*c)) {
-            return card.id;
+            return (
+                card.id,
+                format!(
+                    "It is your cheapest card that beats the {}, though a later player could still beat it.",
+                    winner_card.name()
+                ),
+            );
         }
-        lowest(&legal).id
+        (
+            low,
+            format!(
+                "You cannot beat the {}, so play your lowest card.",
+                winner_card.name()
+            ),
+        )
     }
 
-    fn lead(&self, seat: usize, legal: &[Card], unseen: &[Card], unseen_trumps: usize) -> Card {
+    fn lead(
+        &self,
+        seat: usize,
+        legal: &[Card],
+        unseen: &[Card],
+        unseen_trumps: usize,
+    ) -> (Card, &'static str) {
         let trump = self.trump.unwrap();
         let maker = self.maker.unwrap();
         let boss = |c: Card| {
@@ -314,13 +481,19 @@ impl Game {
             && !trumps.is_empty()
             && (boss(trumps[0]) || trumps.len() >= 2)
         {
-            return trumps[0];
+            return (
+                trumps[0],
+                "You made trump, so lead your highest trump to draw the opponents' trumps.",
+            );
         }
         // With no trump left outside this hand, every top card is a sure trick.
         if unseen_trumps == 0
             && let Some(card) = legal.iter().copied().find(|c| boss(*c))
         {
-            return card;
+            return (
+                card,
+                "No trumps are left outside your hand, so the highest card left in a suit is a sure trick.",
+            );
         }
         // A side-suit winner, from the suit least likely to be ruffed.
         if let Some(card) = side
@@ -329,15 +502,24 @@ impl Game {
             .filter(|c| boss(*c))
             .min_by_key(|c| played_in(suit_of(*c, trump)))
         {
-            return card;
+            return (
+                card,
+                "It is the highest card left in its suit, and that suit has been played least, so it is the least likely to be trumped.",
+            );
         }
         // Lead trump back to a partner who made it.
-        if maker % 2 == seat % 2 && seat != maker && !trumps.is_empty() {
-            return if boss(trumps[0]) {
+        let trump_lead = |trumps: &[Card]| {
+            if boss(trumps[0]) {
                 trumps[0]
             } else {
                 *trumps.last().unwrap()
-            };
+            }
+        };
+        if maker % 2 == seat % 2 && seat != maker && !trumps.is_empty() {
+            return (
+                trump_lead(&trumps),
+                "Your partner made trump; leading trump back helps draw the opponents' trumps.",
+            );
         }
         // Lead low from the shortest side suit to build a void.
         if let Some(card) = side
@@ -345,13 +527,15 @@ impl Game {
             .copied()
             .min_by_key(|c| (in_suit(suit_of(*c, trump)), c.high()))
         {
-            return card;
+            return (
+                card,
+                "With no sure winner, lead low from your shortest side suit, so you can trump that suit sooner.",
+            );
         }
-        if boss(trumps[0]) {
-            trumps[0]
-        } else {
-            *trumps.last().unwrap()
-        }
+        (
+            trump_lead(&trumps),
+            "You hold only trumps: lead the highest if no one can beat it, otherwise the lowest.",
+        )
     }
 }
 

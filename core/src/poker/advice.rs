@@ -10,6 +10,7 @@
 //! the price of continuing and a little deliberate variety.
 
 use super::{Act, Game, Move, Variant};
+use crate::Advice;
 use crate::card::Card;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
@@ -69,19 +70,49 @@ impl Default for Style {
 }
 
 impl Game {
+    #[cfg(test)]
     pub fn advise(&self) -> Option<Move> {
-        if self.settled {
-            return (!self.chips.contains(&0)).then_some(Move::Next);
-        }
-        Some(self.decide(Style::default()))
+        self.advice().map(|advice| advice.op)
     }
 
+    /// The built-in choice for the seat to act, with the reason written for
+    /// the person.
+    pub fn advice(&self) -> Option<Advice<Move>> {
+        if self.settled {
+            return (!self.chips.contains(&0)).then(|| Advice::new(Move::Next, ""));
+        }
+        Some(self.reasoned(Style::default()))
+    }
+
+    #[cfg(test)]
     pub(super) fn decide(&self, style: Style) -> Move {
+        self.reasoned(style).op
+    }
+
+    fn reasoned(&self, style: Style) -> Advice<Move> {
         let spot = Spot::new(self, style);
         let mut rng = StdRng::seed_from_u64(self.position_seed());
         let mut worlds = spot.worlds(&mut rng);
         if self.drawing {
-            return Move::Draw(spot.best_draw(&mut worlds, &mut rng));
+            let (replace, wins, pat) = spot.best_draw(&mut worlds, &mut rng);
+            let against = "against the hands Old James might hold, given the betting so far";
+            let why = match replace.count_ones() {
+                0 => format!(
+                    "Keeping all five cards wins about {} of the time {against}. No replacement does better.",
+                    percent(wins)
+                ),
+                n => format!(
+                    "Replacing {} wins about {} of the time {against}; keeping all five wins about {}.",
+                    if n == 1 {
+                        "one card".to_string()
+                    } else {
+                        format!("{} cards", crate::words::number(n as usize))
+                    },
+                    percent(wins),
+                    percent(pat)
+                ),
+            };
+            return Advice::new(Move::Draw(replace), why);
         }
         let chance = spot.chance(&mut worlds, &mut rng);
         spot.bet(chance, &mut rng)
@@ -236,6 +267,18 @@ fn showdown(variant: Variant, own: &[u8], board: &[u8]) -> u32 {
             value(&all[..own.len() + board.len()])
         }
         Variant::Draw | Variant::Stud => value(own),
+    }
+}
+
+/// "62%", or "less than 1%" and "more than 99%" at the ends.
+fn percent(share: f64) -> String {
+    let value = share * 100.0;
+    if value > 0.0 && value < 0.5 {
+        "less than 1%".into()
+    } else if (99.5..100.0).contains(&value) {
+        "more than 99%".into()
+    } else {
+        format!("{value:.0}%")
     }
 }
 
@@ -674,10 +717,13 @@ impl<'a> Spot<'a> {
         if weight > 0.0 { total / weight } else { 0.5 }
     }
 
-    /// The replacement that wins most often against the weighted hands.
-    fn best_draw(&self, worlds: &mut [World], rng: &mut StdRng) -> u8 {
+    /// The replacement that wins most often against the weighted hands, with
+    /// its share of wins and the share for keeping every card.
+    fn best_draw(&self, worlds: &mut [World], rng: &mut StdRng) -> (u8, f64, f64) {
         let mut scores = [0.0f64; 32];
+        let mut weight = 0.0;
         for world in worlds.iter_mut() {
+            weight += world.weight;
             draw_front(&mut world.pool, 10, rng);
             let theirs = if world.drawn.is_empty() {
                 value(&redraw(
@@ -700,10 +746,11 @@ impl<'a> Spot<'a> {
                 best = replace;
             }
         }
-        best as u8
+        let share = |score: f64| if weight > 0.0 { score / weight } else { 0.5 };
+        (best as u8, share(scores[best]), share(scores[0]))
     }
 
-    fn bet(&self, chance: f64, rng: &mut StdRng) -> Move {
+    fn bet(&self, chance: f64, rng: &mut StdRng) -> Advice<Move> {
         let game = self.game;
         let style = self.style;
         let owed = game.stake[self.other()].saturating_sub(game.stake[self.seat]);
@@ -721,9 +768,33 @@ impl<'a> Spot<'a> {
         } else {
             style.bet
         } + style.reraise * raises;
+        let odds = format!(
+            "You win about {} of the time against the hands Old James might hold, given the betting so far.",
+            percent(chance)
+        );
+        let word = if owed == 0 && !game.must_bring_in() {
+            "bet"
+        } else {
+            "raise"
+        };
         if can_raise && chance >= raise_at {
             let slowplay = owed == 0 && left > 0.0 && chance > 0.85 && roll < style.slowplay;
-            return if slowplay { Move::Match } else { Move::Raise };
+            return if slowplay {
+                Advice::new(
+                    Move::Match,
+                    format!(
+                        "{odds} With a hand this strong, checking now and then keeps Old James betting into it."
+                    ),
+                )
+            } else {
+                Advice::new(
+                    Move::Raise,
+                    format!(
+                        "{odds} That is enough to {word}: {} is needed here.",
+                        percent(raise_at)
+                    ),
+                )
+            };
         }
         if owed == 0 || game.must_bring_in() {
             let bluff = if left == 0.0 {
@@ -731,17 +802,52 @@ impl<'a> Spot<'a> {
             } else {
                 chance >= 0.3 && roll < style.semi_bluff * self.bluffing
             };
-            return if can_raise && bluff && raises == 0.0 {
-                Move::Raise
+            if can_raise && bluff && raises == 0.0 {
+                let why = if left == 0.0 {
+                    "This bet is a bluff: it wins the pot only if Old James folds. Bluffing now and then makes your bets harder to read."
+                } else {
+                    "Betting can win the pot at once if Old James folds, and the hand can still improve on later cards."
+                };
+                return Advice::new(Move::Raise, format!("{odds} {why}"));
+            }
+            let why = if game.must_bring_in() {
+                format!(
+                    "That is below the {} needed to complete the bet, so bring in for the minimum.",
+                    percent(raise_at)
+                )
+            } else if can_raise {
+                format!(
+                    "That is below the {} needed to {word}, and checking costs nothing.",
+                    percent(raise_at)
+                )
             } else {
-                Move::Match
+                "No more bets are allowed this round, and checking costs nothing.".to_string()
             };
+            return Advice::new(Move::Match, format!("{odds} {why}"));
         }
         let need = f64::from(owed) / f64::from(game.pot + owed) + style.call_margin * left;
-        if chance >= need {
-            Move::Match
+        let later = if style.call_margin > 0.0 && left > 0.0 {
+            ", allowing for the betting still to come"
         } else {
-            Move::Fold
+            ""
+        };
+        let price = format!(
+            "Calling {owed} makes the pot {}, so a call pays off if you win at least {} of the time{later}.",
+            game.pot + owed,
+            percent(need)
+        );
+        if chance >= need {
+            Advice::new(Move::Match, format!("{odds} {price}"))
+        } else {
+            let short = if percent(chance) == percent(need) {
+                " Your chance falls just short."
+            } else {
+                ""
+            };
+            Advice::new(
+                Move::Fold,
+                format!("{odds} {price}{short} Folding loses less in the long run."),
+            )
         }
     }
 }

@@ -7,7 +7,9 @@
 //! choosing their best, and keeps the card with the best average result.
 
 use super::{Game, Move, Phase, hand_points, peg_points, value};
+use crate::Advice;
 use crate::card::{self, Card, Suit};
+use crate::words::list;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 const CRIB_SAMPLES: usize = 400;
@@ -26,10 +28,17 @@ fn id_mask(cards: &[Card]) -> u64 {
 }
 
 impl Game {
+    #[cfg(test)]
     pub fn advise(&self) -> Option<Move> {
+        self.advice().map(|advice| advice.op)
+    }
+
+    /// The built-in choice for the seat to act, with the reason written for
+    /// the person.
+    pub fn advice(&self) -> Option<Advice<Move>> {
         let seat = self.turn;
         match self.phase {
-            Phase::Discard => Some(Move::Discard(self.discard_choice(seat).id)),
+            Phase::Discard => Some(self.discard_choice(seat)),
             Phase::Peg => Some(self.peg_choice(seat)),
             Phase::Between | Phase::Finished => None,
         }
@@ -44,18 +53,39 @@ impl Game {
         }
     }
 
-    fn discard_choice(&self, seat: usize) -> Card {
+    fn discard_choice(&self, seat: usize) -> Advice<Move> {
         let hand = &self.hands[seat];
         let mine = self.own_crib(seat);
         let six: Vec<Card> = hand.iter().chain(mine).copied().collect();
-        let (pair, _) = best_discard(&six, mine, seat == self.dealer, self.seed);
-        *pair
+        let dealer = seat == self.dealer;
+        let (pair, kept, crib) = best_discard(&six, mine, dealer, self.seed);
+        let card = *pair
             .iter()
             .find(|card| hand.contains(card))
-            .expect("a discard from the hand")
+            .expect("a discard from the hand");
+        let keep: Vec<String> = six
+            .iter()
+            .filter(|c| !pair.contains(c))
+            .map(|c| c.short())
+            .collect();
+        let owner = if dealer {
+            "your own crib"
+        } else {
+            "Old James's crib"
+        };
+        let sign = if dealer { "plus" } else { "minus" };
+        Advice::new(
+            Move::Discard(card.id),
+            format!(
+                "Laying away the {} and the {} keeps {}, the best four cards on average: about {kept:.1} points with the starter, {sign} about {crib:.1} that the two discards add to {owner}.",
+                pair[0].name(),
+                pair[1].name(),
+                list(&keep),
+            ),
+        )
     }
 
-    fn peg_choice(&self, seat: usize) -> Move {
+    fn peg_choice(&self, seat: usize) -> Advice<Move> {
         let other = 1 - seat;
         let hand = &self.hands[seat];
         let mut ranks: Vec<u8> = hand
@@ -65,7 +95,13 @@ impl Game {
             .collect();
         ranks.dedup();
         if ranks.is_empty() {
-            return Move::Go;
+            return Advice::new(
+                Move::Go,
+                format!(
+                    "The count is {}, and none of your cards fits without passing 31.",
+                    self.count
+                ),
+            );
         }
         let card_of = |rank| {
             hand.iter()
@@ -73,8 +109,31 @@ impl Game {
                 .expect("a card of that rank")
                 .id
         };
+        let now = |rank: u8| {
+            let mut run: Vec<u8> = self.sequence.iter().map(|(_, c)| c.rank).collect();
+            run.push(rank);
+            peg_points(&run, self.count + rank.min(10))
+        };
+        let scores = |rank: u8| match now(rank) {
+            0 => String::new(),
+            1 => " It scores 1 now.".to_string(),
+            n => format!(" It scores {n} now."),
+        };
         if ranks.len() == 1 {
-            return Move::Play(card_of(ranks[0]));
+            let id = card_of(ranks[0]);
+            let fits = hand
+                .iter()
+                .filter(|card| self.count + value(**card) <= 31)
+                .count();
+            let only = if fits == 1 {
+                "It is your only card that keeps the count at 31 or less.".to_string()
+            } else {
+                format!(
+                    "Every card that keeps the count at 31 or less is {}, so they play alike.",
+                    crate::words::a(ranks[0])
+                )
+            };
+            return Advice::new(Move::Play(id), format!("{only}{}", scores(ranks[0])));
         }
         let pool = self.unseen_for(seat);
         let held = self.hands[other].len();
@@ -116,7 +175,36 @@ impl Game {
         let best = (0..ranks.len())
             .max_by_key(|&i| (totals[i], std::cmp::Reverse(i)))
             .unwrap();
-        Move::Play(card_of(ranks[best]))
+        let next = (0..ranks.len())
+            .filter(|&i| i != best)
+            .max_by_key(|&i| (totals[i], std::cmp::Reverse(i)))
+            .unwrap();
+        let margin = (totals[best] - totals[next]) as f64 / PEG_SAMPLES as f64;
+        let id = card_of(ranks[best]);
+        let other = hand.iter().find(|c| c.id == card_of(ranks[next])).unwrap();
+        let compared = if margin >= f64::from(WIN) / 20.0 {
+            format!(
+                "it gives the best chance of reaching {} first",
+                self.rules.target
+            )
+        } else if totals[best] == totals[next] {
+            format!(
+                "it does as well as the {} and keeps the higher card for later counts",
+                other.name()
+            )
+        } else if margin < 0.05 {
+            format!("it does slightly better than the {}", other.name())
+        } else {
+            format!(
+                "it comes out about {margin:.1} points better than the {}, the next best card",
+                other.name()
+            )
+        };
+        let why = format!(
+            "Each card that fits was played out to the end of the count against {PEG_SAMPLES} guesses at Old James's hand, with both of you choosing your best cards; {compared}.{}",
+            scores(ranks[best])
+        );
+        Advice::new(Move::Play(id), why)
     }
 
     /// Ranks the opponent could still hold, as far as this seat can tell.
@@ -151,7 +239,7 @@ impl Game {
 
 /// The best two cards to lay away from `six`, which must include `fixed`,
 /// with the expected points of the hand plus or minus the crib.
-fn best_discard(six: &[Card], fixed: &[Card], dealer: bool, seed: u64) -> ([Card; 2], f64) {
+fn best_discard(six: &[Card], fixed: &[Card], dealer: bool, seed: u64) -> ([Card; 2], f64, f64) {
     let held = id_mask(six);
     let unseen: Vec<Card> = full_deck()
         .into_iter()
@@ -169,7 +257,7 @@ fn best_discard(six: &[Card], fixed: &[Card], dealer: bool, seed: u64) -> ([Card
         })
         .collect();
     let sign = if dealer { 1.0 } else { -1.0 };
-    let mut best = ([six[0], six[1]], f64::MIN);
+    let mut best = ([six[0], six[1]], f64::MIN, 0.0, 0.0);
     for i in 0..six.len() {
         for j in i + 1..six.len() {
             let pair = [six[i], six[j]];
@@ -195,11 +283,11 @@ fn best_discard(six: &[Card], fixed: &[Card], dealer: bool, seed: u64) -> ([Card
                 / samples.len() as f64;
             let total = hand + sign * crib;
             if total > best.1 + 1e-9 {
-                best = (pair, total);
+                best = (pair, total, hand, crib);
             }
         }
     }
-    best
+    (best.0, best.2, best.3)
 }
 
 /// The play of one deal by rank alone, which is all pegging depends on.
@@ -360,7 +448,7 @@ mod tests {
             c(1, Clubs),
             c(9, Hearts),
         ];
-        let (pair, _) = best_discard(&six, &[], false, 1);
+        let (pair, ..) = best_discard(&six, &[], false, 1);
         assert!(
             pair.contains(&c(1, Clubs)) && pair.contains(&c(9, Hearts)),
             "{pair:?}"
@@ -374,7 +462,7 @@ mod tests {
             c(12, Clubs),
             c(13, Hearts),
         ];
-        let (pair, _) = best_discard(&six, &[], false, 1);
+        let (pair, ..) = best_discard(&six, &[], false, 1);
         assert!(
             !pair.contains(&c(5, Clubs)) && !pair.contains(&c(5, Hearts)),
             "{pair:?}"
@@ -391,7 +479,7 @@ mod tests {
             panic!("discards expected");
         };
         let six: Vec<Card> = game.hands[0].iter().chain(&game.crib).copied().collect();
-        let (pair, _) = best_discard(&six, &[], game.dealer == 0, game.seed);
+        let (pair, ..) = best_discard(&six, &[], game.dealer == 0, game.seed);
         let mut ids = [pair[0].id, pair[1].id];
         ids.sort();
         let mut chosen = [a, b];

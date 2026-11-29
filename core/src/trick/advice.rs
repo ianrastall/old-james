@@ -11,6 +11,7 @@
 
 use super::bidding::{Hand, Picture, pictures};
 use super::{Game, Mode, Move, Phase, bridge_score, heart_points};
+use crate::Advice;
 use crate::card::{Card, Suit};
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
@@ -295,18 +296,37 @@ fn point(index: u32) -> i32 {
 
 impl Game {
     /// The move the built-in player would make for the seat to act.
+    #[cfg(test)]
     pub fn advise(&self) -> Option<Move> {
+        self.advice().map(|advice| advice.op)
+    }
+
+    /// The built-in choice for the seat to act, with the reason written for
+    /// the person.
+    pub fn advice(&self) -> Option<Advice<Move>> {
         let hand = &self.hands[self.turn];
         match self.phase {
-            Phase::Pass => Some(Move::Card(pass_choice(hand).id)),
+            Phase::Pass => {
+                let card = pass_choice(hand);
+                Some(Advice::new(Move::Card(card.id), pass_reason(hand, card)))
+            }
             Phase::Bid if self.rules.mode == Mode::Bridge => Some(self.bridge_bid()),
-            Phase::Bid => Some(Move::Bid(spades_bid(hand, &self.bids, self.turn))),
-            Phase::Play => Some(Move::Card(self.search().id)),
+            Phase::Bid => {
+                let bid = spades_bid(hand, &self.bids, self.turn);
+                Some(Advice::new(
+                    Move::Bid(bid),
+                    spades_reason(hand, &self.bids, bid),
+                ))
+            }
+            Phase::Play => {
+                let (card, why) = self.search();
+                Some(Advice::new(Move::Card(card.id), why))
+            }
             Phase::Between | Phase::Finished => None,
         }
     }
 
-    fn search(&self) -> Card {
+    fn search(&self) -> (Card, String) {
         // The declarer chooses dummy's cards, seeing both hands.
         let seat = self.actor();
         let hand = &self.hands[self.turn];
@@ -321,7 +341,12 @@ impl Game {
             suit_of(h) == suit_of(l) && below(h) & above(l) & !gone == 0
         });
         if legal.len() == 1 {
-            return legal[0];
+            let why = if self.legal_cards(hand).len() == 1 {
+                "It is your only legal card."
+            } else {
+                "Your legal cards are next to each other in rank, once played cards are left out, so they play alike."
+            };
+            return (legal[0], why.into());
         }
         let base = self.sim();
         let mut rng = StdRng::seed_from_u64(
@@ -340,15 +365,39 @@ impl Game {
                 *total += self.utility(&end, seat);
             }
         }
-        let best = (0..legal.len())
-            // Ties go to the lower card.
-            .max_by(|&a, &b| {
-                totals[a]
-                    .total_cmp(&totals[b])
-                    .then(legal[b].high().cmp(&legal[a].high()))
-            })
+        // Ties go to the lower card.
+        let order = |a: usize, b: usize| {
+            totals[a]
+                .total_cmp(&totals[b])
+                .then(legal[b].high().cmp(&legal[a].high()))
+        };
+        let best = (0..legal.len()).max_by(|&a, &b| order(a, b)).unwrap();
+        let next = (0..legal.len())
+            .filter(|&i| i != best)
+            .max_by(|&a, &b| order(a, b))
             .unwrap();
-        legal[best]
+        let margin = (totals[best] - totals[next]) / SAMPLES as f64;
+        let other = legal[next].name();
+        let compared = if margin < 1e-9 {
+            format!("it does as well as the {other} and is the lower card")
+        } else if margin < 0.05 {
+            format!("it does slightly better than the {other}")
+        } else {
+            format!(
+                "it comes out about {margin:.1} points better on average than the {other}, the next best card"
+            )
+        };
+        let fitting = if self.rules.mode == Mode::Bridge {
+            " that fit the bidding"
+        } else {
+            ""
+        };
+        (
+            legal[best],
+            format!(
+                "Each different card was played out to the end of the deal against {SAMPLES} guesses at the hidden hands{fitting}; {compared}."
+            ),
+        )
     }
 
     fn sim(&self) -> Sim {
@@ -605,6 +654,61 @@ fn pass_choice(hand: &[Card]) -> Card {
     *hand.iter().max_by_key(|c| (danger(c), c.id)).unwrap()
 }
 
+/// Why the hint passes this card.
+fn pass_reason(hand: &[Card], card: Card) -> String {
+    let low_spades = hand
+        .iter()
+        .filter(|c| c.suit == Suit::Spades && c.high() < 12)
+        .count();
+    let length = hand.iter().filter(|c| c.suit == card.suit).count();
+    match (card.suit, card.high()) {
+        (Suit::Spades, 12) if low_spades < 4 => {
+            "The queen of spades counts 13 points against whoever takes it, and you hold too few lower spades to keep it safe."
+                .into()
+        }
+        (Suit::Spades, 13 | 14) if low_spades < 4 => format!(
+            "With fewer than four lower spades, the {} could be forced to win the trick the queen of spades falls on.",
+            card.name()
+        ),
+        (Suit::Hearts, _) => {
+            "High hearts tend to win tricks, and every heart you take counts against you.".into()
+        }
+        (Suit::Spades, _) => {
+            "It is your card most likely to win a trick you would rather lose.".into()
+        }
+        _ if length <= 3 => format!(
+            "It is a high card in your short {}; passing it works toward a void, so you can throw away points when the suit is led.",
+            card.suit.name()
+        ),
+        _ => "It is your card most likely to win a trick you would rather lose.".into(),
+    }
+}
+
+/// Why the hint makes this Spades bid.
+fn spades_reason(hand: &[Card], bids: &[i32; 4], bid: u8) -> String {
+    let tricks = estimate(hand);
+    if bid == 0 {
+        return format!(
+            "Your hand is likely to take about {tricks:.1} tricks and has no high spade, so bid nil: taking no tricks scores a bonus."
+        );
+    }
+    let counted = format!(
+        "Your hand is likely to take about {tricks:.1} tricks, counting high cards, spades beyond the fourth and short suits you can trump."
+    );
+    let others: i32 = bids.iter().filter(|&&b| b > 0).sum();
+    if i32::from(bid) < ((tricks + BIDDING.lift).round() as i32).max(1) {
+        format!(
+            "{counted} The other bids already total {others}, so bid {bid} to keep the table at 13 or fewer."
+        )
+    } else if f32::from(bid) <= tricks.round() {
+        format!("{counted} Bid {bid}.")
+    } else {
+        format!(
+            "{counted} The built-in bid rounds that up, which has scored better than bidding the estimate exactly."
+        )
+    }
+}
+
 /// Estimated tricks for a Spades hand, then the bid: nil when the hand is very
 /// weak and its spades are low.
 fn spades_bid(hand: &[Card], bids: &[i32; 4], seat: usize) -> u8 {
@@ -628,7 +732,8 @@ const BIDDING: Bidding = Bidding {
     lift: 0.3,
 };
 
-fn bid_with(hand: &[Card], bids: &[i32; 4], seat: usize, style: Bidding) -> u8 {
+/// Tricks a Spades hand can expect to take.
+fn estimate(hand: &[Card]) -> f32 {
     let length = |suit: Suit| hand.iter().filter(|c| c.suit == suit).count();
     let spades = length(Suit::Spades);
     let mut tricks = 0.0;
@@ -661,6 +766,12 @@ fn bid_with(hand: &[Card], bids: &[i32; 4], seat: usize, style: Bidding) -> u8 {
         })
         .sum();
     tricks += ruffs.min(spare) * 0.8;
+    tricks
+}
+
+fn bid_with(hand: &[Card], bids: &[i32; 4], seat: usize, style: Bidding) -> u8 {
+    let spades = hand.iter().filter(|c| c.suit == Suit::Spades).count();
+    let tricks = estimate(hand);
     let high_spade = hand
         .iter()
         .filter(|c| c.suit == Suit::Spades)

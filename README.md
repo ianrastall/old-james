@@ -38,7 +38,9 @@ In Basic Rummy the discards are turned over once when the stock runs out. If the
 stock runs out again, the deal ends with no score.
 
 In solitaire, select **Hint** or press **Ctrl+H** to see a suggested legal
-move. The hint uses the visible table and leaves the move for you to play.
+move. The hint uses the visible table, leaves the move for you to play and says
+why it was chosen: a foundation move first, then one that turns over a hidden
+card, and so on down to drawing from the stock.
 
 Open **Game → Deal number…** in solitaire to restart the current deal, play a
 specific deal number, or copy the displayed number. Share the number along with
@@ -79,7 +81,10 @@ you raise and how often you fold, and adjusts its reads and bluffs to match.
 In Five-Card Draw it replaces the cards that win most often against those
 deals. On your turn in these games, select
 **Hint** or press **Ctrl+H** to see what the built-in player would do. The
-suggested card or action is marked and left for you to play.
+suggested card or action is marked and left for you to play, with the reason
+the built-in player chose it: the chance of winning and the price of a call in
+poker, what a bid tells your partner in Bridge, or how each card fared when
+played out against guesses at the hidden hands.
 
 The **Settings** dialog sets the accent color.
 
